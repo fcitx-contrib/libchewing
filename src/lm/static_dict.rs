@@ -4,7 +4,6 @@ use std::{
     collections::VecDeque,
     fs::File,
     io::{BufRead, BufReader, Write},
-    num::NonZeroU32,
     path::Path,
     sync::Arc,
 };
@@ -13,7 +12,10 @@ use scoped_error::{bail, expect_error, impl_context_error};
 
 use crate::{
     bare::{BareDecoder, BareEncoder},
-    dictionary::LookupStrategy,
+    dictionary::{
+        LookupStrategy, TrieBuf,
+        trie_buf::{ROOT_ID, syllable_matches},
+    },
     model::WordId,
     zhuyin::Syllable,
 };
@@ -156,20 +158,6 @@ impl StaticDict {
             return vec![];
         }
 
-        let search_predicate = match strategy {
-            LookupStrategy::Standard => |n: u16, syl: &Syllable| n == syl.to_u16(),
-            LookupStrategy::FuzzyPartialPrefix => |n: u16, syl: &Syllable| {
-                if n == 0 {
-                    return false;
-                }
-                if let Ok(syllable) = Syllable::try_from(n) {
-                    syllable.starts_with(*syl)
-                } else {
-                    false
-                }
-            },
-        };
-
         // Perform a BFS search to find all leaf nodes
         let mut threads: VecDeque<TrieNodeView<'_>> = VecDeque::new();
         threads.push_back(root);
@@ -182,7 +170,7 @@ impl StaticDict {
                     .chunks_exact(TrieNodeView::SIZE)
                     .map(TrieNodeView);
                 for n in child_nodes {
-                    if search_predicate(n.syllable(), syl) {
+                    if syllable_matches(strategy, n.syllable(), syl) {
                         threads.push_back(n);
                     }
                 }
@@ -210,139 +198,68 @@ impl StaticDict {
     }
 }
 
-#[derive(Debug)]
-pub struct StaticDictBuilder {
-    // The builder uses an arena to allocate nodes and reference each node with
-    // node index.
-    arena: Vec<TrieBuilderNode>,
+/// Builds a [`StaticDict`] from syllable sequences mapped to [`WordId`]s.
+pub type StaticDictBuilder = TrieBuf<WordId>;
+
+/// A slot in the breadth-first serialization queue.
+enum WriteSlot<'a> {
+    /// A trie node that still needs to be written.
+    Node(u32),
+    /// The data owned by a node.
+    Data(&'a [WordId]),
 }
 
-#[derive(Debug, PartialEq, Default)]
-struct TrieBuilderNode {
-    id: u32,
-    syllable: Option<Syllable>,
-    children: Vec<u32>,
-    leaf_id: Option<NonZeroU32>,
-    words: Vec<WordId>,
-}
-
-impl StaticDictBuilder {
-    pub fn new() -> StaticDictBuilder {
-        let root = TrieBuilderNode::default();
-        Self { arena: vec![root] }
-    }
-
-    /// Allocates a new leaf node and returns the new node id.
-    fn alloc_leaf(&mut self) -> u32 {
-        let next_id = self.arena.len() as u32;
-        let leaf = TrieBuilderNode {
-            id: next_id,
-            ..Default::default()
-        };
-        self.arena.push(leaf);
-        next_id
-    }
-
-    /// Allocates a new internal node and returns the new node id.
-    fn alloc_internal(&mut self, syl: Syllable) -> u32 {
-        let next_id = self.arena.len() as u32;
-        let internal = TrieBuilderNode {
-            id: next_id,
-            syllable: Some(syl),
-            ..Default::default()
-        };
-        self.arena.push(internal);
-        next_id
-    }
-
-    /// Iterates through the syllables and insert all missing internal nodes.
-    ///
-    /// Returns the id to the leaf node so that we can append the phrase to it.
-    fn find_or_insert_internal(&mut self, syllables: &[Syllable]) -> u32 {
-        let mut node_id = 0u32;
-        'next: for &syl in syllables {
-            for &child_node_id in &self.arena[node_id as usize].children {
-                if self.arena[child_node_id as usize].syllable == Some(syl) {
-                    node_id = child_node_id;
-                    continue 'next;
-                }
-            }
-            // We didn't find the child node so insert a new one
-            let next_id = self.alloc_internal(syl);
-            self.arena[node_id as usize].children.push(next_id);
-            node_id = next_id;
-        }
-        if let Some(leaf_id) = self.arena[node_id as usize].leaf_id {
-            node_id = leaf_id.get();
-        } else {
-            let leaf_id = self.alloc_leaf();
-            self.arena[node_id as usize].leaf_id = NonZeroU32::new(leaf_id);
-            node_id = leaf_id;
-        }
-        node_id
-    }
-
-    pub fn to_writer<T>(&self, writer: T) -> Result<(), StaticDictError>
+impl TrieBuf<WordId> {
+    pub fn to_writer<W>(&self, writer: W) -> Result<(), StaticDictError>
     where
-        T: Write,
+        W: Write,
     {
         expect_error("Failed to serialize StaticDict", || {
-            const ROOT_ID: u32 = 0;
-            let mut dict_encoder = BareEncoder::new(Vec::new());
+            let nodes = self.nodes();
+            let mut index_encoder = BareEncoder::new(Vec::new());
             let mut data_encoder = BareEncoder::new(Vec::new());
-            let mut queue = VecDeque::new();
 
-            // The root node's child index starts from 1 (0 is the root).
-            let mut child_begin = 1;
+            let mut queue: VecDeque<WriteSlot<'_>> = VecDeque::new();
+            queue.push_back(WriteSlot::Node(ROOT_ID));
 
-            // Walk the tree in BFS order and write the nodes to the dict buffer.
-            queue.push_back(ROOT_ID);
-            while !queue.is_empty() {
-                // Insert nodes layer by layer.
-                let layer_nodes_count = queue.len();
-                for _ in 0..layer_nodes_count {
-                    // OK to unwrap, we always have at least one queued item.
-                    let id = queue.pop_front().unwrap();
-                    let node = &self.arena[id as usize];
+            // The root node occupies index 0, so the next slot to be written
+            // gets index 1. Slots are dequeued in the order their indices are
+            // reserved, which keeps `child_begin` a running counter.
+            let mut next_index = 1u32;
 
-                    // An internal node has an associated syllable. The root node is
-                    // a special case with no syllable.
-                    if node.syllable.is_some() || id == ROOT_ID {
-                        let syllable_u16 = node.syllable.map_or(0, |v| v.to_u16());
-                        let child_len =
-                            node.children.len() + if node.leaf_id.is_some() { 1 } else { 0 };
-                        dict_encoder.write_u32(child_begin)?;
-                        dict_encoder.write_u16(child_len as u16)?;
-                        dict_encoder.write_u16(syllable_u16)?;
-                    } else {
-                        let data_begin = data_encoder.len();
-
-                        for wid in &node.words {
-                            let bytes = wid.0.to_le_bytes();
-                            data_encoder.write_data_exact(&bytes[..3])?;
+            while let Some(slot) = queue.pop_front() {
+                match slot {
+                    WriteSlot::Data(words) => {
+                        let data_begin = data_encoder.len() as u32;
+                        for wid in words {
+                            data_encoder.write_data_exact(&wid.0.to_le_bytes()[..3])?;
                         }
-
-                        let data_len = data_encoder.len() - data_begin;
-                        dict_encoder.write_u32(data_begin as u32)?;
-                        dict_encoder.write_u16(data_len as u16)?;
-                        dict_encoder.write_u16(0)?;
+                        let data_len = data_encoder.len() as u32 - data_begin;
+                        index_encoder.write_u32(data_begin)?;
+                        index_encoder.write_u16(data_len as u16)?;
+                        // A zero syllable marks a data entry.
+                        index_encoder.write_u16(0)?;
                     }
+                    WriteSlot::Node(id) => {
+                        let node = &nodes[id as usize];
+                        let child_begin = next_index;
+                        // The node's own data is emitted as a synthetic child
+                        // node placed before its regular children.
+                        let child_len = node.children.len() + usize::from(!node.data.is_empty());
+                        next_index += child_len as u32;
 
-                    // Sort the children nodes by their syllables. Not really required,
-                    // but it makes using binary search possible in the future.
-                    let mut children = node.children.clone();
-                    children.sort_by(|&a, &b| {
-                        self.arena[a as usize]
-                            .syllable
-                            .cmp(&self.arena[b as usize].syllable)
-                    });
-                    if let Some(leaf_id) = node.leaf_id {
-                        child_begin += 1;
-                        queue.push_back(leaf_id.get());
-                    }
-                    for child_id in children {
-                        child_begin += 1;
-                        queue.push_back(child_id);
+                        index_encoder.write_u32(child_begin)?;
+                        index_encoder.write_u16(child_len as u16)?;
+                        index_encoder.write_u16(node.syllable.map_or(0, |s| s.to_u16()))?;
+
+                        if !node.data.is_empty() {
+                            queue.push_back(WriteSlot::Data(&node.data));
+                        }
+                        // Sort the children by their syllables. Not really
+                        // required, but it makes binary search possible later.
+                        let mut children = node.children.clone();
+                        children.sort_by_key(|&child_id| nodes[child_id as usize].syllable);
+                        queue.extend(children.into_iter().map(WriteSlot::Node));
                     }
                 }
             }
@@ -356,7 +273,7 @@ impl StaticDictBuilder {
             // Write 0 extensions
             encoder.write_uint(0)?;
             // Write index
-            encoder.write_data(&dict_encoder.into_inner())?;
+            encoder.write_data(&index_encoder.into_inner())?;
             // Write words
             encoder.write_data(&data_encoder.into_inner())?;
 
@@ -369,15 +286,6 @@ impl StaticDictBuilder {
         self.to_writer(&mut buf)
             .expect("Failed to serialize in-memory StaticDict");
         StaticDict::from_reader(buf.as_slice()).expect("Failed to build im-memory StaticDict")
-    }
-
-    pub fn insert(&mut self, syllables: &[Syllable], wid: WordId) {
-        let leaf_id = self.find_or_insert_internal(syllables) as usize;
-        if let Some(it) = self.arena[leaf_id].words.iter_mut().find(|it| **it == wid) {
-            *it = wid;
-        } else {
-            self.arena[leaf_id].words.push(wid);
-        }
     }
 }
 

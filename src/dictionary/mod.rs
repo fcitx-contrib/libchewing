@@ -9,11 +9,13 @@ pub use self::phrase::{Entries, Phrase, Phrases};
 pub use self::string_table::StringTable;
 pub use self::string_table::StringTableBuilder;
 pub use self::trie::{Trie, TrieOpenOptions};
+pub use self::trie_buf::TrieBuf;
 
 mod composite;
 mod phrase;
 mod string_table;
 mod trie;
+pub(crate) mod trie_buf;
 
 /// The lookup strategy hint for dictionary.
 ///
