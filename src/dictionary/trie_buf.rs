@@ -96,6 +96,13 @@ impl<T> TrieBuf<T> {
         id
     }
 
+    /// Removes every node except the root.
+    pub fn clear(&mut self) {
+        self.nodes.truncate(1);
+        self.nodes[0].children.clear();
+        self.nodes[0].data.clear();
+    }
+
     /// Returns the values attached to the node matching `syllables`.
     pub fn get(&self, syllables: &[Syllable]) -> Option<&[T]> {
         let id = self.find(syllables)?;

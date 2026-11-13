@@ -5,16 +5,13 @@
 //! the rest of the session.
 
 use std::{
-    collections::{BTreeMap, VecDeque},
-    ops::Bound::{Excluded, Included},
+    collections::VecDeque,
     sync::{Arc, RwLock},
     time::{Duration, Instant},
 };
 
-use bstr::ByteSlice;
-
 use crate::{
-    dictionary::{LookupStrategy, StringTable},
+    dictionary::{LookupStrategy, StringTable, TrieBuf},
     model::WordId,
     zhuyin::{Syllable, SyllableVec},
 };
@@ -31,7 +28,7 @@ struct SessionInner {
     window: Duration,
     half_life: Duration,
     /// syllable key -> entries, head = most recent
-    by_syllables: BTreeMap<SyllableVec, Vec<RecencyEntry>>,
+    by_syllables: TrieBuf<RecencyEntry>,
     /// oldest-first event log, used for eviction
     by_time: VecDeque<Event>,
 }
@@ -72,7 +69,7 @@ impl SessionHistoryDict {
                 string_table,
                 window: Self::WINDOW,
                 half_life: Self::HALF_LIFE,
-                by_syllables: BTreeMap::new(),
+                by_syllables: TrieBuf::new(),
                 by_time: VecDeque::new(),
             })),
         }
@@ -99,7 +96,7 @@ impl SessionHistoryDict {
         let Ok(key): Result<SyllableVec, _> = syllables.try_into() else {
             return;
         };
-        let entries = lock.by_syllables.entry(key).or_default();
+        let entries = lock.by_syllables.get_or_insert_mut(&key);
         if let Some(pos) = entries.iter().position(|e| e.wid == wid) {
             // Refresh
             entries.remove(pos);
@@ -130,59 +127,44 @@ impl SessionHistoryDict {
                         lock.half_life,
                         lock.window,
                         now,
-                        entries,
+                        entries.iter(),
                         syllables.len(),
                         &mut out,
                     );
                 }
             }
             LookupStrategy::FuzzyPartialPrefix => {
-                let mut end = syllables.to_vec();
-                // NB: relies on Syllable::EMPTY sorting above real syllables.
-                end.push(Syllable::new());
-                for (key, entries) in lock
-                    .by_syllables
-                    .range::<[Syllable], _>((Included(syllables), Excluded(end.as_slice())))
-                {
-                    let entries = entries
-                        .iter()
-                        .filter(|e| {
-                            lock.string_table.get_text(e.wid).is_some_and(|s| {
-                                s.as_bytes().graphemes().count() == syllables.len()
-                            })
-                        })
-                        .copied()
-                        .collect::<Vec<_>>();
-                    push_bonuses(
-                        lock.half_life,
-                        lock.window,
-                        now,
-                        &entries,
-                        key.len(),
-                        &mut out,
-                    );
-                }
+                push_bonuses(
+                    lock.half_life,
+                    lock.window,
+                    now,
+                    lock.by_syllables.lookup(syllables, strategy).into_iter(),
+                    syllables.len(),
+                    &mut out,
+                );
             }
         }
         out
     }
 }
 
-fn push_bonuses(
+fn push_bonuses<'a, E>(
     half_life: Duration,
     window: Duration,
     now: Instant,
-    entries: &[RecencyEntry],
+    entries: E,
     key_len: usize,
     out: &mut Vec<(WordId, f64)>,
-) {
+) where
+    E: Iterator<Item = &'a RecencyEntry>,
+{
     let length_factor = if key_len >= 2 {
         1.0
     } else {
         SessionHistoryDict::SINGLE_SYLLABLE_FACTOR
     };
     let half_life = half_life.as_secs_f64();
-    for (rank, e) in entries.iter().enumerate() {
+    for (rank, e) in entries.enumerate() {
         let age = now.saturating_duration_since(e.at);
         if age >= window {
             // outside the window: no bonus at all
@@ -214,15 +196,10 @@ impl SessionInner {
     }
 
     fn remove_event(&mut self, key: &SyllableVec, pred: impl Fn(&RecencyEntry) -> bool) {
-        let mut empty = false;
         if let Some(entries) = self.by_syllables.get_mut(key) {
-            if let Some(pos) = entries.iter().position(|e| pred(e)) {
+            if let Some(pos) = entries.iter().position(pred) {
                 entries.remove(pos);
             }
-            empty = entries.is_empty();
-        }
-        if empty {
-            self.by_syllables.remove(key);
         }
     }
 }
@@ -306,7 +283,7 @@ mod tests {
     }
 
     #[test]
-    fn fuzzy_prefix_filter_longer_keys() {
+    fn fuzzy_query_depth_must_match() {
         let st = StringTable::new();
         let s = SessionHistoryDict::new(st);
         let long = vec![
@@ -334,8 +311,25 @@ mod tests {
         s.observe(late, &key1(), "是");
 
         let lock = s.inner.read().unwrap();
-        let entries: usize = lock.by_syllables.values().map(|v| v.len()).sum();
+        let entries: usize = lock.by_syllables.iter().map(|(_, v)| v.len()).sum();
         assert_eq!(entries, 1, "only the fresh override should remain");
         assert_eq!(lock.by_time.len(), 1, "stale events should be evicted");
+    }
+
+    #[test]
+    fn fuzzy_matches_partial_syllables() {
+        let st = StringTable::new();
+        let s = SessionHistoryDict::new(st.clone());
+        let key = key2();
+        let now = Instant::now();
+        s.observe(now, &key, "城市");
+
+        let partial = vec![syl![Bopomofo::C], syl![Bopomofo::SH]];
+        let out = s.lookup(now, &partial, LookupStrategy::FuzzyPartialPrefix);
+        assert_eq!(
+            out,
+            vec![(st.intern("城市"), SessionHistoryDict::BONUS_MAX)]
+        );
+        assert!(s.lookup(now, &partial, LookupStrategy::Standard).is_empty());
     }
 }
