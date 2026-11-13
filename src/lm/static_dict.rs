@@ -255,11 +255,10 @@ impl TrieBuf<WordId> {
                         if !node.data.is_empty() {
                             queue.push_back(WriteSlot::Data(&node.data));
                         }
-                        // Sort the children by their syllables. Not really
-                        // required, but it makes binary search possible later.
-                        let mut children = node.children.clone();
-                        children.sort_by_key(|&child_id| nodes[child_id as usize].syllable);
-                        queue.extend(children.into_iter().map(WriteSlot::Node));
+                        // Children are kept sorted by syllable in the arena, so
+                        // the serialized index gets binary-searchable order for
+                        // free.
+                        queue.extend(node.children.iter().copied().map(WriteSlot::Node));
                     }
                 }
             }

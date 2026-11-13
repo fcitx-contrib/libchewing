@@ -1,22 +1,20 @@
 //! User editable dictionary source
 
 use std::{
-    collections::BTreeMap,
+    borrow::Borrow,
     fmt::Display,
     fs::File,
     io::{BufRead, BufReader, Write},
-    ops::Bound::{Excluded, Included},
     path::Path,
     str::FromStr,
     sync::{Arc, RwLock},
 };
 
-use bstr::ByteSlice;
 use log::error;
 use scoped_error::{expect_error, impl_context_error};
 
 use crate::{
-    dictionary::{LookupStrategy, StringTable},
+    dictionary::{LookupStrategy, StringTable, TrieBuf},
     model::WordId,
     zhuyin::{Syllable, SyllableVec},
 };
@@ -33,7 +31,7 @@ pub struct UserDict {
 #[derive(Debug)]
 struct UserDictInner {
     string_table: StringTable,
-    records: BTreeMap<SyllableVec, Vec<UserDictEntry>>,
+    records: TrieBuf<UserDictEntry>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -51,7 +49,7 @@ impl UserDict {
         UserDict {
             inner: Arc::new(RwLock::new(UserDictInner {
                 string_table,
-                records: BTreeMap::new(),
+                records: TrieBuf::new(),
             })),
         }
     }
@@ -83,7 +81,7 @@ impl UserDict {
         string_table: StringTable,
     ) -> Result<UserDict, UserDictError> {
         expect_error("Failed to parse user dictionary", || {
-            let mut records = BTreeMap::new();
+            let mut records = TrieBuf::new();
 
             for (i, io) in readr.lines().enumerate() {
                 let line = io?;
@@ -98,7 +96,7 @@ impl UserDict {
                     .next()
                     .map(|b| i8::from_str(b).unwrap_or(0).clamp(Self::MIN, Self::MAX))
                     .unwrap_or(0);
-                let Ok(syllables) = bopomofo.trim().parse() else {
+                let Ok(syllables) = bopomofo.trim().parse::<SyllableVec>() else {
                     error!(
                         "Skipping {bopomofo}: longer than max allowed length {}",
                         SyllableVec::MAX_LEN
@@ -107,9 +105,10 @@ impl UserDict {
                 };
 
                 let wid = string_table.intern(word);
-
-                let word_entries = records.entry(syllables).or_insert(vec![]);
-                word_entries.push(UserDictEntry { wid, boost });
+                let key: &[Syllable] = syllables.borrow();
+                records
+                    .get_or_insert_mut(key)
+                    .push(UserDictEntry { wid, boost });
             }
             Ok(UserDict {
                 inner: Arc::new(RwLock::new(UserDictInner {
@@ -136,7 +135,7 @@ impl UserDict {
                         writer,
                         "{},{},{}",
                         word,
-                        display_syllables(syllables),
+                        display_syllables(&syllables),
                         entry.boost
                     )?;
                 }
@@ -156,18 +155,16 @@ impl UserDict {
             .inner
             .write()
             .expect("Unable to acquire UserDict writer lock");
-        if let Ok(syl_vec) = syllables.try_into() {
-            let wid = lock.string_table.intern(word);
-            log::debug!("intern {} => {}", word, wid);
-            let word_entries = lock.records.entry(syl_vec).or_default();
-            match word_entries.iter_mut().find(|e| e.wid == wid) {
-                Some(item) => {
-                    if item.boost == Self::MIN {
-                        item.boost = 0
-                    }
+        let wid = lock.string_table.intern(word);
+        log::debug!("intern {} => {}", word, wid);
+        let word_entries = lock.records.get_or_insert_mut(syllables);
+        match word_entries.iter_mut().find(|e| e.wid == wid) {
+            Some(item) => {
+                if item.boost == Self::MIN {
+                    item.boost = 0
                 }
-                None => word_entries.push(UserDictEntry { wid, boost: 0 }),
             }
+            None => word_entries.push(UserDictEntry { wid, boost: 0 }),
         }
     }
     pub fn boost(&self, syllables: &[Syllable], word: &str) {
@@ -175,15 +172,12 @@ impl UserDict {
             .inner
             .write()
             .expect("Unable to acquire UserDict writer lock");
-        if let Ok(syl_vec) = syllables.try_into() {
-            let wid = lock.string_table.intern(word);
-            let word_entries = lock.records.entry(syl_vec).or_default();
-            if let Some(pos) = word_entries.iter().position(|e| e.wid == wid) {
-                word_entries[pos].boost =
-                    (word_entries[pos].boost + 10).clamp(Self::MIN, Self::MAX);
-            } else {
-                word_entries.push(UserDictEntry { wid, boost: 10 });
-            }
+        let wid = lock.string_table.intern(word);
+        let word_entries = lock.records.get_or_insert_mut(&syllables);
+        if let Some(pos) = word_entries.iter().position(|e| e.wid == wid) {
+            word_entries[pos].boost = (word_entries[pos].boost + 10).clamp(Self::MIN, Self::MAX);
+        } else {
+            word_entries.push(UserDictEntry { wid, boost: 10 });
         }
     }
     pub fn deboost(&self, syllables: &[Syllable], word: &str) {
@@ -191,15 +185,12 @@ impl UserDict {
             .inner
             .write()
             .expect("Unable to acquire UserDict writer lock");
-        if let Ok(syl_vec) = syllables.try_into() {
-            let wid = lock.string_table.intern(word);
-            let word_entries = lock.records.entry(syl_vec).or_default();
-            if let Some(pos) = word_entries.iter().position(|e| e.wid == wid) {
-                word_entries[pos].boost =
-                    (word_entries[pos].boost - 10).clamp(Self::MIN, Self::MAX);
-            } else {
-                word_entries.push(UserDictEntry { wid, boost: -10 });
-            }
+        let wid = lock.string_table.intern(word);
+        let word_entries = lock.records.get_or_insert_mut(&syllables);
+        if let Some(pos) = word_entries.iter().position(|e| e.wid == wid) {
+            word_entries[pos].boost = (word_entries[pos].boost - 10).clamp(Self::MIN, Self::MAX);
+        } else {
+            word_entries.push(UserDictEntry { wid, boost: -10 });
         }
     }
     pub fn remove(&self, syllables: &[Syllable], word: &str) {
@@ -207,12 +198,12 @@ impl UserDict {
             .inner
             .write()
             .expect("Unable to acquire UserDict writer lock");
-        if let Ok(syl_vec) = syllables.try_into() {
-            let wid = lock.string_table.intern(word);
-            let word_entries = lock.records.entry(syl_vec).or_default();
-            if let Some(pos) = word_entries.iter().position(|e| e.wid == wid) {
-                word_entries.remove(pos);
-            }
+        let wid = lock.string_table.intern(word);
+        let Some(word_entries) = lock.records.get_mut(&syllables) else {
+            return;
+        };
+        if let Some(pos) = word_entries.iter().position(|e| e.wid == wid) {
+            word_entries.remove(pos);
         }
     }
     pub fn ban(&self, syllables: &[Syllable], word: &str) {
@@ -220,17 +211,15 @@ impl UserDict {
             .inner
             .write()
             .expect("Unable to acquire UserDict writer lock");
-        if let Ok(syl_vec) = syllables.try_into() {
-            let wid = lock.string_table.intern(word);
-            let word_entries = lock.records.entry(syl_vec).or_default();
-            if let Some(pos) = word_entries.iter().position(|e| e.wid == wid) {
-                word_entries[pos].boost = Self::MIN;
-            } else {
-                word_entries.push(UserDictEntry {
-                    wid,
-                    boost: Self::MIN,
-                });
-            }
+        let wid = lock.string_table.intern(word);
+        let word_entries = lock.records.get_or_insert_mut(&syllables);
+        if let Some(pos) = word_entries.iter().position(|e| e.wid == wid) {
+            word_entries[pos].boost = Self::MIN;
+        } else {
+            word_entries.push(UserDictEntry {
+                wid,
+                boost: Self::MIN,
+            });
         }
     }
     pub fn lookup_banned(&self, syllables: &[Syllable], strategy: LookupStrategy) -> Vec<WordId> {
@@ -238,85 +227,41 @@ impl UserDict {
             .inner
             .read()
             .expect("Unable to acquire UserDict reader lock");
-        match strategy {
-            LookupStrategy::Standard => lock
-                .records
-                .get(syllables)
-                .map(|entries| {
-                    entries
-                        .iter()
-                        .filter(|e| e.boost == Self::MIN)
-                        .map(|e| e.wid)
-                        .collect()
-                })
-                .unwrap_or_default(),
-            LookupStrategy::FuzzyPartialPrefix => {
-                let mut end = syllables.to_vec();
-                // NB: relies on the syllable encoding to
-                // ensure Syllable::EMPTY is greater than all real syllables.
-                end.push(Syllable::new());
-                lock.records
-                    .range::<[Syllable], _>((Included(syllables), Excluded(end.as_slice())))
-                    .flat_map(|(_, entries)| {
-                        entries
-                            .iter()
-                            .filter(|e| e.boost == Self::MIN)
-                            .map(|e| e.wid)
-                    })
-                    .collect()
-            }
-        }
+        lock.records
+            .lookup(syllables, strategy)
+            .into_iter()
+            .filter(|e| e.boost == Self::MIN)
+            .map(|e| e.wid)
+            .collect()
     }
     pub fn lookup(&self, syllables: &[Syllable], strategy: LookupStrategy) -> Vec<(WordId, i8)> {
         let lock = self
             .inner
             .read()
             .expect("Unable to acquire UserDict reader lock");
-        match strategy {
-            LookupStrategy::Standard => lock
-                .records
-                .get(syllables)
-                .map(|entries| {
-                    entries
-                        .iter()
-                        .filter(|e| e.boost != Self::MIN)
-                        .map(|e| (e.wid, e.boost))
-                        .collect()
-                })
-                .unwrap_or_default(),
-            LookupStrategy::FuzzyPartialPrefix => {
-                let mut end = syllables.to_vec();
-                // NB: relies on the syllable encoding to
-                // ensure Syllable::EMPTY is greater than all real syllables.
-                end.push(Syllable::new());
-                lock.records
-                    .range::<[Syllable], _>((Included(syllables), Excluded(end.as_slice())))
-                    .flat_map(|(_, entries)| {
-                        entries
-                            .iter()
-                            // FIXME generalize and share fuzzy lookup logic
-                            .filter(|e| {
-                                lock.string_table.get_text(e.wid).is_some_and(|s| {
-                                    s.as_bytes().graphemes().count() == syllables.len()
-                                })
-                            })
-                            .filter(|e| e.boost != Self::MIN)
-                            .map(|e| (e.wid, e.boost))
-                    })
-                    .collect()
-            }
-        }
+        lock.records
+            .lookup(syllables, strategy)
+            .into_iter()
+            .filter(|e| e.boost != Self::MIN)
+            .map(|e| (e.wid, e.boost))
+            .collect()
     }
     pub fn entries(&self) -> impl Iterator<Item = (SyllableVec, String)> + '_ {
         let lock = self
             .inner
             .read()
             .expect("Unable to acquire UserDict reader lock");
-        lock.records.clone().into_iter().flat_map(move |(k, v)| {
-            let st = lock.string_table.clone();
-            v.into_iter()
-                .map(move |ent| (k, st.get_text(ent.wid).unwrap()))
-        })
+        let mut result = Vec::new();
+        for (syllables, entries) in lock.records.iter() {
+            for entry in entries {
+                let word = lock
+                    .string_table
+                    .get_text(entry.wid)
+                    .expect("Should have this word");
+                result.push((syllables.clone(), word));
+            }
+        }
+        result.into_iter()
     }
 }
 
@@ -338,7 +283,7 @@ mod tests {
     use crate::zhuyin::Bopomofo::*;
 
     #[test]
-    fn fuzzy_search_grapheme_count() {
+    fn fuzzy_partial_prefix() {
         let st = StringTable::new();
         let dict = UserDict::new(st.clone());
 
@@ -357,10 +302,10 @@ mod tests {
             ),
             vec![(st.intern("測試"), 0)],
         );
-        // assert_eq!(
-        //     dict.lookup(&[syl![C, E], syl![SH]], LookupStrategy::FuzzyPartialPrefix),
-        //     vec![(st.intern("測試"), 0)],
-        // );
+        assert_eq!(
+            dict.lookup(&[syl![C, E], syl![SH]], LookupStrategy::FuzzyPartialPrefix),
+            vec![(st.intern("測試"), 0)],
+        );
         assert_eq!(
             dict.lookup(&[syl![C, E, TONE4]], LookupStrategy::FuzzyPartialPrefix),
             vec![],

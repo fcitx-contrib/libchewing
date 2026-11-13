@@ -9,7 +9,7 @@ pub use self::phrase::{Entries, Phrase, Phrases};
 pub use self::string_table::StringTable;
 pub use self::string_table::StringTableBuilder;
 pub use self::trie::{Trie, TrieOpenOptions};
-pub use self::trie_buf::TrieBuf;
+pub use self::trie_buf::{TrieBuf, TrieIter};
 
 mod composite;
 mod phrase;

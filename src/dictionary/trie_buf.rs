@@ -2,7 +2,10 @@
 
 use std::collections::VecDeque;
 
-use crate::{dictionary::LookupStrategy, zhuyin::Syllable};
+use crate::{
+    dictionary::LookupStrategy,
+    zhuyin::{Syllable, SyllableVec},
+};
 
 /// Index of the root node. The root is always the first node in the arena and
 /// carries no syllable.
@@ -14,7 +17,6 @@ pub(crate) const ROOT_ID: u32 = 0;
 /// syllable sequence can be mapped to multiple entries.
 #[derive(Debug)]
 pub struct TrieBuf<T> {
-    /// Arena of nodes; `ROOT_ID` is the entry point.
     nodes: Vec<TrieNode<T>>,
 }
 
@@ -22,6 +24,7 @@ pub struct TrieBuf<T> {
 pub(crate) struct TrieNode<T> {
     /// `None` only for the root node.
     pub(crate) syllable: Option<Syllable>,
+    /// Child node ids, kept sorted by the child's syllable.
     pub(crate) children: Vec<u32>,
     pub(crate) data: Vec<T>,
 }
@@ -38,23 +41,48 @@ impl<T> TrieBuf<T> {
         }
     }
 
+    /// Returns true if the TrieBuf is empty.
+    pub fn is_empty(&self) -> bool {
+        self.nodes.len() == 1
+    }
+
+    /// Returns the id of the child of `id` labelled `syl`, if any.
+    fn child(&self, id: u32, syl: Syllable) -> Option<u32> {
+        let children = &self.nodes[id as usize].children;
+        let idx = children
+            .binary_search_by(|&c| self.nodes[c as usize].syllable.cmp(&Some(syl)))
+            .ok()?;
+        Some(children[idx])
+    }
+
+    /// Returns the node matching `syllables` exactly.
+    fn find(&self, syllables: &[Syllable]) -> Option<u32> {
+        let mut id = ROOT_ID;
+        for &syl in syllables {
+            id = self.child(id, syl)?;
+        }
+        Some(id)
+    }
+
     /// Returns the node matching `syllables`, creating any missing nodes in
     /// the process.
     fn find_or_insert(&mut self, syllables: &[Syllable]) -> u32 {
-        let mut node_id = ROOT_ID;
-        'next: for &syl in syllables {
-            for &child_id in &self.nodes[node_id as usize].children {
-                if self.nodes[child_id as usize].syllable == Some(syl) {
-                    node_id = child_id;
-                    continue 'next;
+        let mut id = ROOT_ID;
+        for &syl in syllables {
+            let found = {
+                let children = &self.nodes[id as usize].children;
+                children.binary_search_by(|&c| self.nodes[c as usize].syllable.cmp(&Some(syl)))
+            };
+            id = match found {
+                Ok(idx) => self.nodes[id as usize].children[idx],
+                Err(idx) => {
+                    let next = self.alloc_node(syl);
+                    self.nodes[id as usize].children.insert(idx, next);
+                    next
                 }
-            }
-            // We didn't find the child node so insert a new one.
-            let next_id = self.alloc_node(syl);
-            self.nodes[node_id as usize].children.push(next_id);
-            node_id = next_id;
+            };
         }
-        node_id
+        id
     }
 
     /// Allocates a new internal node and returns the new node id.
@@ -66,6 +94,25 @@ impl<T> TrieBuf<T> {
             data: Vec::new(),
         });
         id
+    }
+
+    /// Returns the values attached to the node matching `syllables`.
+    pub fn get(&self, syllables: &[Syllable]) -> Option<&[T]> {
+        let id = self.find(syllables)?;
+        Some(&self.nodes[id as usize].data)
+    }
+
+    /// Returns the values attached to the node matching `syllables` mutably.
+    pub fn get_mut(&mut self, syllables: &[Syllable]) -> Option<&mut Vec<T>> {
+        let id = self.find(syllables)?;
+        Some(&mut self.nodes[id as usize].data)
+    }
+
+    /// Returns the value list for `syllables`, inserting the node path if it
+    /// does not exist yet.
+    pub fn get_or_insert_mut(&mut self, syllables: &[Syllable]) -> &mut Vec<T> {
+        let id = self.find_or_insert(syllables) as usize;
+        &mut self.nodes[id].data
     }
 
     /// Inserts `data` under the given syllable sequence.
@@ -115,6 +162,17 @@ impl<T> TrieBuf<T> {
             .collect()
     }
 
+    /// Iterates over every non-empty `(syllables, values)` pair in
+    /// lexicographic order.
+    pub fn iter(&self) -> TrieIter<'_, T> {
+        TrieIter {
+            nodes: &self.nodes,
+            stack: vec![(ROOT_ID, 0)],
+            path: Vec::new(),
+            pending: Some(ROOT_ID),
+        }
+    }
+
     pub(crate) fn nodes(&self) -> &[TrieNode<T>] {
         &self.nodes
     }
@@ -123,6 +181,55 @@ impl<T> TrieBuf<T> {
 impl<T> Default for TrieBuf<T> {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Depth-first iterator returned by [`TrieBuf::iter`].
+///
+/// Keys longer than [`SyllableVec::MAX_LEN`] cannot be represented and are
+/// skipped.
+#[derive(Debug)]
+pub struct TrieIter<'a, T> {
+    nodes: &'a [TrieNode<T>],
+    /// `(node id, index of the next child to visit)`
+    stack: Vec<(u32, usize)>,
+    path: Vec<Syllable>,
+    /// Node whose values have not been yielded yet.
+    pending: Option<u32>,
+}
+
+impl<'a, T> Iterator for TrieIter<'a, T> {
+    type Item = (SyllableVec, &'a [T]);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            if let Some(id) = self.pending.take() {
+                let node = &self.nodes[id as usize];
+                if !node.data.is_empty() {
+                    if let Ok(syllables) = SyllableVec::try_from(self.path.as_slice()) {
+                        return Some((syllables, node.data.as_slice()));
+                    }
+                }
+            }
+
+            let (id, child_idx) = *self.stack.last()?;
+            let children = &self.nodes[id as usize].children;
+            if child_idx < children.len() {
+                let child = children[child_idx];
+                self.stack.last_mut().unwrap().1 += 1;
+                self.path.push(
+                    self.nodes[child as usize]
+                        .syllable
+                        .expect("non-root nodes always have a syllable"),
+                );
+                self.stack.push((child, 0));
+                self.pending = Some(child);
+            } else {
+                self.stack.pop();
+                // No-op for the root, whose node carries no syllable.
+                self.path.pop();
+            }
+        }
     }
 }
 
