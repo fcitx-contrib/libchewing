@@ -147,6 +147,11 @@ pub(crate) struct List {
 pub(crate) struct Dump {
     /// Location of the dictionary file
     pub(crate) path: PathBuf,
+    /// Location of the string table file <static_words.bin>
+    ///
+    /// WorIds cannot be converted to string If STATIC_WORDS is not provided.
+    #[arg(short, long)]
+    pub(crate) static_words: Option<PathBuf>,
     /// Location of the output file
     ///
     /// If OUTPUT equals to `-` then standard output will be used.

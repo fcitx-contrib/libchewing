@@ -78,6 +78,20 @@ impl Debug for SyllableVec {
     }
 }
 
+impl Display for SyllableVec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.is_empty() {
+            return f.write_str("");
+        }
+        Display::fmt(&self.buf[0], f)?;
+        for i in 1..self.len {
+            f.write_char(' ')?;
+            Display::fmt(&self.buf[i as usize], f)?;
+        }
+        Ok(())
+    }
+}
+
 impl Borrow<[Syllable]> for SyllableVec {
     fn borrow(&self) -> &[Syllable] {
         &self.buf[..(self.len as usize)]
