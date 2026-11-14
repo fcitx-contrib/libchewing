@@ -36,6 +36,11 @@ impl SyllableVec {
             Ok(())
         })
     }
+
+    pub(crate) fn pop(&mut self) {
+        self.len = self.len.saturating_sub(1);
+        self.buf[self.len as usize] = Syllable::default();
+    }
 }
 
 impl Eq for SyllableVec {}

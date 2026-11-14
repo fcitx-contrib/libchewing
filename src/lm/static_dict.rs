@@ -2,6 +2,7 @@
 
 use std::{
     collections::VecDeque,
+    fmt::Debug,
     fs::File,
     io::{BufRead, BufReader, Write},
     path::Path,
@@ -17,7 +18,7 @@ use crate::{
         trie_buf::{ROOT_ID, syllable_matches},
     },
     model::WordId,
-    zhuyin::Syllable,
+    zhuyin::{Syllable, SyllableVec},
 };
 
 /// A read-only dictionary using a pre-built trie index that is both space
@@ -50,16 +51,25 @@ struct TrieNodeView<'a>(&'a [u8]);
 
 impl TrieNodeView<'_> {
     const SIZE: usize = 8;
+    fn from_raw(data: &[u8], id: u32) -> TrieNodeView<'_> {
+        let start = id as usize * Self::SIZE;
+        let end = start + Self::SIZE;
+        TrieNodeView(&data[start..end])
+    }
     fn syllable(&self) -> u16 {
         u16::from_le_bytes(self.0[6..8].try_into().unwrap())
     }
+    fn child_id(&self) -> u32 {
+        u32::from_le_bytes(self.0[..4].try_into().unwrap())
+    }
+    fn child_len(&self) -> usize {
+        u16::from_le_bytes(self.0[4..6].try_into().unwrap()) as usize
+    }
     fn child_begin(&self) -> usize {
-        u32::from_le_bytes(self.0[..4].try_into().unwrap()) as usize * Self::SIZE
+        self.child_id() as usize * Self::SIZE
     }
     fn child_end(&self) -> usize {
-        (u32::from_le_bytes(self.0[..4].try_into().unwrap()) as usize)
-            .saturating_add(u16::from_le_bytes(self.0[4..6].try_into().unwrap()) as usize)
-            * Self::SIZE
+        (self.child_id() as usize).saturating_add(self.child_len()) * Self::SIZE
     }
 }
 
@@ -67,6 +77,11 @@ struct TrieLeafView<'a>(&'a [u8]);
 
 impl TrieLeafView<'_> {
     const SIZE: usize = 8;
+    fn from_raw(data: &[u8], id: u32) -> TrieLeafView<'_> {
+        let start = id as usize * Self::SIZE;
+        let end = start + Self::SIZE;
+        TrieLeafView(&data[start..end])
+    }
     fn reserved_zero(&self) -> u16 {
         u16::from_le_bytes(self.0[6..8].try_into().unwrap())
     }
@@ -79,6 +94,7 @@ impl TrieLeafView<'_> {
     }
 }
 
+#[derive(Debug)]
 struct WordsIter<'a> {
     reader: BareDecoder<&'a [u8]>,
 }
@@ -114,6 +130,10 @@ impl StaticDict {
         }
     }
 
+    pub fn builder() -> StaticDictBuilder {
+        StaticDictBuilder::new()
+    }
+
     pub fn open<P: AsRef<Path>>(path: P) -> Result<StaticDict, StaticDictError> {
         expect_error("Failed to open static dictionary", || {
             let reader = BufReader::new(File::open(path)?);
@@ -146,12 +166,12 @@ impl StaticDict {
         })
     }
 
-    pub(crate) fn lookup(&self, syllables: &[Syllable], strategy: LookupStrategy) -> Vec<WordId> {
+    pub fn lookup(&self, syllables: &[Syllable], strategy: LookupStrategy) -> Vec<WordId> {
         let dict = self.inner.index.as_ref();
         let data = self.inner.words.as_ref();
 
         bail_if_oob!(0, TrieNodeView::SIZE, dict.len());
-        let root = TrieNodeView(&dict[..TrieNodeView::SIZE]);
+        let root = TrieNodeView::from_raw(dict, 0);
 
         // Return early for empty dictionary
         if root.child_begin() == root.child_end() {
@@ -195,6 +215,81 @@ impl StaticDict {
             result.extend(WordsIter::new(&data[leaf.data_begin()..leaf.data_end()]));
         }
         result
+    }
+
+    /// Iterates over every non-empty `(syllables, word_id)` pair in
+    /// lexicographic order.
+    pub fn iter(&self) -> StaticDictIter<'_> {
+        let dict = self.inner.index.as_ref();
+        let data = self.inner.words.as_ref();
+        StaticDictIter {
+            dict,
+            data,
+            stack: vec![(ROOT_ID, 0)],
+            path: SyllableVec::new(),
+            pending: None,
+        }
+    }
+}
+
+/// Dictionary entry in the [`StaticDict`].
+#[derive(Debug, PartialEq, Eq)]
+pub struct StaticDictEntry {
+    pub wid: WordId,
+}
+
+/// Depth-first iterator returned by [`StaticDict::iter`].
+///
+/// Keys longer than [`SyllableVec::MAX_LEN`] cannot be represented and are
+/// skipped.
+#[derive(Debug)]
+pub struct StaticDictIter<'a> {
+    /// Trie index.
+    dict: &'a [u8],
+    /// Data pots.
+    data: &'a [u8],
+    /// `(node id, index of the next child to visit)`
+    stack: Vec<(u32, u32)>,
+    path: SyllableVec,
+    pending: Option<WordsIter<'a>>,
+}
+
+impl Iterator for StaticDictIter<'_> {
+    type Item = (SyllableVec, StaticDictEntry);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            if let Some(mut iter) = self.pending.take() {
+                if let Some(wid) = iter.next() {
+                    self.pending = Some(iter);
+                    return Some((self.path, StaticDictEntry { wid }));
+                }
+            }
+
+            let (id, child_idx) = *self.stack.last()?;
+            let node = TrieNodeView::from_raw(self.dict, id);
+            if (child_idx as usize) < node.child_len() {
+                let child_id = node.child_id() + child_idx;
+                let child = TrieNodeView::from_raw(self.dict, child_id);
+                self.stack.last_mut().unwrap().1 += 1;
+                if child.syllable() == 0 {
+                    let leaf = TrieLeafView::from_raw(self.dict, child_id);
+                    self.pending = Some(WordsIter::new(
+                        &self.data[leaf.data_begin()..leaf.data_end()],
+                    ));
+                } else {
+                    if let Ok(_) = self.path.push(
+                        Syllable::try_from(child.syllable())
+                            .expect("non-root nodes always have a syllable"),
+                    ) {
+                        self.stack.push((child_id, 0));
+                    }
+                }
+            } else {
+                self.stack.pop();
+                self.path.pop();
+            }
+        }
     }
 }
 
@@ -299,6 +394,7 @@ mod test {
 
     use super::StaticDict;
     use super::StaticDictBuilder;
+    use super::StaticDictEntry;
 
     #[test]
     fn build() {
@@ -414,5 +510,56 @@ mod test {
             ),
             vec![WordId(4), WordId(5)],
         );
+    }
+
+    #[test]
+    fn iterator() {
+        let mut builder = StaticDictBuilder::new();
+
+        builder.insert(
+            &[syl![Bopomofo::C, Bopomofo::E, Bopomofo::TONE4]],
+            WordId(1),
+        );
+        builder.insert(&[syl![Bopomofo::SH, Bopomofo::TONE4]], WordId(2));
+        builder.insert(
+            &[
+                syl![Bopomofo::C, Bopomofo::E, Bopomofo::TONE4],
+                syl![Bopomofo::SH, Bopomofo::TONE4],
+            ],
+            WordId(3),
+        );
+        builder.insert(
+            &[
+                syl![Bopomofo::C, Bopomofo::E, Bopomofo::TONE4],
+                syl![Bopomofo::I, Bopomofo::AN, Bopomofo::TONE4],
+            ],
+            WordId(4),
+        );
+
+        let dict = builder.build();
+        let mut iter = dict.iter();
+        assert_eq!(
+            iter.next(),
+            Some(("ㄕˋ".parse().unwrap(), StaticDictEntry { wid: WordId(2) }))
+        );
+        assert_eq!(
+            iter.next(),
+            Some(("ㄘㄜˋ".parse().unwrap(), StaticDictEntry { wid: WordId(1) }))
+        );
+        assert_eq!(
+            iter.next(),
+            Some((
+                "ㄘㄜˋ ㄧㄢˋ".parse().unwrap(),
+                StaticDictEntry { wid: WordId(4) }
+            ))
+        );
+        assert_eq!(
+            iter.next(),
+            Some((
+                "ㄘㄜˋ ㄕˋ".parse().unwrap(),
+                StaticDictEntry { wid: WordId(3) }
+            ))
+        );
+        assert_eq!(iter.next(), None);
     }
 }

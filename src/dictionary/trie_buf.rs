@@ -175,7 +175,7 @@ impl<T> TrieBuf<T> {
         TrieIter {
             nodes: &self.nodes,
             stack: vec![(ROOT_ID, 0)],
-            path: Vec::new(),
+            path: SyllableVec::new(),
             pending: Some(ROOT_ID),
         }
     }
@@ -200,7 +200,7 @@ pub struct TrieIter<'a, T> {
     nodes: &'a [TrieNode<T>],
     /// `(node id, index of the next child to visit)`
     stack: Vec<(u32, usize)>,
-    path: Vec<Syllable>,
+    path: SyllableVec,
     /// Node whose values have not been yielded yet.
     pending: Option<u32>,
 }
@@ -213,9 +213,7 @@ impl<'a, T> Iterator for TrieIter<'a, T> {
             if let Some(id) = self.pending.take() {
                 let node = &self.nodes[id as usize];
                 if !node.data.is_empty() {
-                    if let Ok(syllables) = SyllableVec::try_from(self.path.as_slice()) {
-                        return Some((syllables, node.data.as_slice()));
-                    }
+                    return Some((self.path, node.data.as_slice()));
                 }
             }
 
@@ -224,13 +222,14 @@ impl<'a, T> Iterator for TrieIter<'a, T> {
             if child_idx < children.len() {
                 let child = children[child_idx];
                 self.stack.last_mut().unwrap().1 += 1;
-                self.path.push(
+                if let Ok(_) = self.path.push(
                     self.nodes[child as usize]
                         .syllable
                         .expect("non-root nodes always have a syllable"),
-                );
-                self.stack.push((child, 0));
-                self.pending = Some(child);
+                ) {
+                    self.stack.push((child, 0));
+                    self.pending = Some(child);
+                }
             } else {
                 self.stack.pop();
                 // No-op for the root, whose node carries no syllable.

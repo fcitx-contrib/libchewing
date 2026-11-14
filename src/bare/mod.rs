@@ -2,7 +2,10 @@
 //!
 //! Ref: <https://www.ietf.org/archive/id/draft-devault-bare-15.html>
 
-use std::io::{Read, Write};
+use std::{
+    fmt::Debug,
+    io::{Read, Write},
+};
 
 use scoped_error::impl_context_error;
 
@@ -10,6 +13,14 @@ pub(crate) mod primitives;
 
 pub(crate) struct BareDecoder<R> {
     reader: R,
+}
+
+impl Debug for BareDecoder<&[u8]> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BareDecoder")
+            .field("reader", &self.reader)
+            .finish()
+    }
 }
 
 impl<R: Read> BareDecoder<R> {
