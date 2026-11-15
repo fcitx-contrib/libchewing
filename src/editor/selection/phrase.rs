@@ -3,7 +3,7 @@ use std::cmp::min;
 use scoped_error::{bail, expect_error};
 
 use crate::{
-    conversion::{Composition, Gap},
+    conversion::{Composition, DecoderCtx, Gap},
     dictionary::{CompositeDict, LookupStrategy},
     editor::{ConversionEngineKind, EditorError, SharedState},
     model::WordId,
@@ -257,7 +257,12 @@ impl PhraseSelector {
             }
         }
         if editor.options.sort_candidates_by_frequency {
-            candidates = editor.decoder.rank(candidates);
+            candidates = editor.decoder.rank(
+                DecoderCtx {
+                    hist: &editor.dict.history_dict,
+                },
+                candidates,
+            );
         }
         candidates.into_iter().map(|c| c.wid).collect()
     }
@@ -298,7 +303,7 @@ mod tests {
             lookup_strategy: LookupStrategy::Standard,
             com,
         };
-        let user_dict = UserDict::new(StringTable::new());
+        let mut user_dict = UserDict::new(StringTable::new());
         user_dict.insert(&[syl![C, E, TONE4]], "測");
         sel.init(1, &make_dict(user_dict));
 
@@ -319,7 +324,7 @@ mod tests {
             lookup_strategy: LookupStrategy::Standard,
             com,
         };
-        let user_dict = UserDict::new(StringTable::new());
+        let mut user_dict = UserDict::new(StringTable::new());
         user_dict.insert(&[syl![C, E, TONE4]], "測");
         sel.init(1, &make_dict(user_dict));
     }
@@ -336,7 +341,7 @@ mod tests {
             lookup_strategy: LookupStrategy::Standard,
             com,
         };
-        let user_dict = UserDict::new(StringTable::new());
+        let mut user_dict = UserDict::new(StringTable::new());
         user_dict.insert(&[syl![C, E, TONE4]], "測");
         sel.init(1, &make_dict(user_dict));
 
@@ -357,7 +362,7 @@ mod tests {
             lookup_strategy: LookupStrategy::Standard,
             com,
         };
-        let user_dict = UserDict::new(StringTable::new());
+        let mut user_dict = UserDict::new(StringTable::new());
         user_dict.insert(&[syl![C, E, TONE4]], "測");
         sel.init(1, &make_dict(user_dict));
     }

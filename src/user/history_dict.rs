@@ -7,7 +7,6 @@ use std::{
     fs::File,
     io::{BufRead, BufReader, Write},
     path::Path,
-    sync::{Arc, RwLock},
 };
 
 use scoped_error::{bail, expect_error, impl_context_error};
@@ -20,13 +19,8 @@ use crate::{
 };
 
 /// Automatic learned user vocabulary list
-#[derive(Debug, Clone)]
-pub struct HistoryDict {
-    inner: Arc<RwLock<HistoryDictInner>>,
-}
-
 #[derive(Debug)]
-struct HistoryDictInner {
+pub struct HistoryDict {
     string_table: StringTable,
     half_life: u32,
     generation: u64,
@@ -38,14 +32,14 @@ struct HistoryDictInner {
     bigram_totals: BTreeMap<WordId, (f64, u64)>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 struct UniEntry {
     wid: WordId,
     count: f32,
     last_gen: u64,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 struct BiEntry {
     count: f32,
     last_gen: u64,
@@ -60,16 +54,14 @@ impl HistoryDict {
     /// Returns an empty HistoryDict
     pub fn new(string_table: StringTable) -> HistoryDict {
         HistoryDict {
-            inner: Arc::new(RwLock::new(HistoryDictInner {
-                string_table,
-                half_life: Self::HALF_LIFE,
-                generation: 0,
-                unigrams: TrieBuf::new(),
-                bigrams: BTreeMap::new(),
-                unigram_total: 0.0,
-                unigram_total_last_gen: 0,
-                bigram_totals: BTreeMap::new(),
-            })),
+            string_table,
+            half_life: Self::HALF_LIFE,
+            generation: 0,
+            unigrams: TrieBuf::new(),
+            bigrams: BTreeMap::new(),
+            unigram_total: 0.0,
+            unigram_total_last_gen: 0,
+            bigram_totals: BTreeMap::new(),
         }
     }
     /// Initialize an empty HistoryDict on the filesystem.
@@ -185,46 +177,40 @@ impl HistoryDict {
             }
 
             Ok(HistoryDict {
-                inner: Arc::new(RwLock::new(HistoryDictInner {
-                    string_table,
-                    half_life,
-                    generation,
-                    unigrams,
-                    bigrams,
-                    unigram_total,
-                    unigram_total_last_gen,
-                    bigram_totals,
-                })),
+                string_table,
+                half_life,
+                generation,
+                unigrams,
+                bigrams,
+                unigram_total,
+                unigram_total_last_gen,
+                bigram_totals,
             })
         })
     }
     pub fn to_writer<W: Write>(&self, writer: W) -> Result<(), HistoryDictError> {
         expect_error("Unable to serialize the history dictionary", || {
-            let lock = self
-                .inner
-                .read()
-                .expect("Unable to acquire HistoryDict reader lock");
             let mut encoder = BareEncoder::new(writer);
 
             // Write file magic
             encoder.write_data_exact(b"CHHD")?;
             // Write HistoryDictFile union version
             encoder.write_uint(0)?;
-            encoder.write_u32(lock.half_life)?;
-            encoder.write_u64(lock.generation)?;
-            encoder.write_f64(lock.unigram_total)?;
-            encoder.write_u64(lock.unigram_total_last_gen)?;
+            encoder.write_u32(self.half_life)?;
+            encoder.write_u64(self.generation)?;
+            encoder.write_f64(self.unigram_total)?;
+            encoder.write_u64(self.unigram_total_last_gen)?;
             // Write 0 extensions
             encoder.write_uint(0)?;
 
-            let g = lock.generation;
-            let h = lock.half_life;
+            let g = self.generation;
+            let h = self.half_life;
 
             // Pass 1: collect the word table in trie (lexicographic) order.
             let mut wid_file_map = BTreeMap::new();
             let mut words = vec![];
             let mut uni_count = 0;
-            for (_, entries) in lock.unigrams.iter() {
+            for (_, entries) in self.unigrams.iter() {
                 for entry in entries {
                     if effective_count(entry.count, g, entry.last_gen, h) < Self::PRUNE_EPS {
                         continue;
@@ -232,7 +218,7 @@ impl HistoryDict {
                     uni_count += 1;
                     let e = wid_file_map.entry(entry.wid);
                     if matches!(e, Entry::Vacant(_)) {
-                        if let Some(word) = lock.string_table.get_text(entry.wid) {
+                        if let Some(word) = self.string_table.get_text(entry.wid) {
                             e.insert_entry(words.len() as u32);
                             words.push(word);
                         };
@@ -240,21 +226,21 @@ impl HistoryDict {
                 }
             }
             let mut bi_count = 0;
-            for ((prev_wid, wid), entry) in &lock.bigrams {
+            for ((prev_wid, wid), entry) in &self.bigrams {
                 if effective_count(entry.count, g, entry.last_gen, h) < Self::PRUNE_EPS {
                     continue;
                 }
                 bi_count += 1;
                 let e = wid_file_map.entry(*prev_wid);
                 if matches!(e, Entry::Vacant(_)) {
-                    if let Some(prev_word) = lock.string_table.get_text(*prev_wid) {
+                    if let Some(prev_word) = self.string_table.get_text(*prev_wid) {
                         e.insert_entry(words.len() as u32);
                         words.push(prev_word);
                     };
                 }
                 let e = wid_file_map.entry(*wid);
                 if matches!(e, Entry::Vacant(_)) {
-                    if let Some(word) = lock.string_table.get_text(*wid) {
+                    if let Some(word) = self.string_table.get_text(*wid) {
                         e.insert_entry(words.len() as u32);
                         words.push(word);
                     };
@@ -269,7 +255,7 @@ impl HistoryDict {
 
             // Write unigrams
             encoder.write_uint(uni_count)?;
-            for (syllables, entries) in lock.unigrams.iter() {
+            for (syllables, entries) in self.unigrams.iter() {
                 let key: &[Syllable] = &syllables;
                 for entry in entries {
                     if effective_count(entry.count, g, entry.last_gen, h) < Self::PRUNE_EPS {
@@ -288,7 +274,7 @@ impl HistoryDict {
 
             // Write bigrams
             encoder.write_uint(bi_count)?;
-            for ((prev_wid, wid), entry) in &lock.bigrams {
+            for ((prev_wid, wid), entry) in &self.bigrams {
                 if effective_count(entry.count, g, entry.last_gen, h) < Self::PRUNE_EPS {
                     continue;
                 }
@@ -302,29 +288,21 @@ impl HistoryDict {
             Ok(())
         })
     }
-    pub(crate) fn new_gen(&self) -> u64 {
-        let mut lock = self
-            .inner
-            .write()
-            .expect("Unable to acquire HistoryDict writer lock");
-        lock.generation += 1;
-        lock.generation
+    pub(crate) fn new_gen(&mut self) -> u64 {
+        self.generation += 1;
+        self.generation
     }
-    pub(crate) fn observe_unigram(&self, g: u64, syllables: &[Syllable], word: &str) {
-        let mut lock = self
-            .inner
-            .write()
-            .expect("Unable to acquire HistoryDict writer lock");
-        let wid = lock.string_table.intern(word);
-        let h = lock.half_life;
+    pub(crate) fn observe_unigram(&mut self, g: u64, syllables: &[Syllable], word: &str) {
+        let wid = self.string_table.intern(word);
+        let h = self.half_life;
 
-        let uni_t = lock.unigram_total;
-        let uni_lg = lock.unigram_total_last_gen;
+        let uni_t = self.unigram_total;
+        let uni_lg = self.unigram_total_last_gen;
 
-        lock.unigram_total = effective_count_f64(uni_t, g, uni_lg, h) + 1.0;
-        lock.unigram_total_last_gen = g;
+        self.unigram_total = effective_count_f64(uni_t, g, uni_lg, h) + 1.0;
+        self.unigram_total_last_gen = g;
 
-        let uni_entries = lock.unigrams.get_or_insert_mut(syllables);
+        let uni_entries = self.unigrams.get_or_insert_mut(syllables);
         if let Some(pos) = uni_entries.iter().position(|e| e.wid == wid) {
             let e = &mut uni_entries[pos];
             e.count = effective_count(e.count, g, e.last_gen, h) + 1.0;
@@ -337,16 +315,12 @@ impl HistoryDict {
             });
         }
     }
-    pub(crate) fn observe_bigram(&self, g: u64, prev: &str, word: &str) {
-        let mut lock = self
-            .inner
-            .write()
-            .expect("Unable to acquire HistoryDict writer lock");
-        let prev_wid = lock.string_table.intern(prev);
-        let wid = lock.string_table.intern(word);
-        let h = lock.half_life;
+    pub(crate) fn observe_bigram(&mut self, g: u64, prev: &str, word: &str) {
+        let prev_wid = self.string_table.intern(prev);
+        let wid = self.string_table.intern(word);
+        let h = self.half_life;
 
-        match lock.bigrams.entry((prev_wid, wid)) {
+        match self.bigrams.entry((prev_wid, wid)) {
             Entry::Occupied(mut e) => {
                 let e = e.get_mut();
                 e.count = effective_count(e.count, g, e.last_gen, h) + 1.0;
@@ -359,7 +333,7 @@ impl HistoryDict {
                 });
             }
         }
-        match lock.bigram_totals.entry(prev_wid) {
+        match self.bigram_totals.entry(prev_wid) {
             Entry::Occupied(mut e) => {
                 let (t, lg) = *e.get();
                 e.insert((effective_count_f64(t, g, lg, h) + 1.0, g));
@@ -370,20 +344,16 @@ impl HistoryDict {
         }
     }
 
-    pub fn remove(&self, syllables: &[Syllable], word: &str) {
-        let mut lock = self
-            .inner
-            .write()
-            .expect("Unable to acquire UserDict writer lock");
-        let wid = lock.string_table.intern(word);
-        if let Some(uni_entries) = lock.unigrams.get_mut(syllables) {
+    pub fn remove(&mut self, syllables: &[Syllable], word: &str) {
+        let wid = self.string_table.intern(word);
+        if let Some(uni_entries) = self.unigrams.get_mut(syllables) {
             if let Some(pos) = uni_entries.iter().position(|e| e.wid == wid) {
                 uni_entries.swap_remove(pos);
             }
         }
-        lock.bigrams
+        self.bigrams
             .retain(|(prev, cur), _| *prev != wid && *cur != wid);
-        lock.bigram_totals.remove(&wid);
+        self.bigram_totals.remove(&wid);
     }
     // Return all words and their history based unigram log10 prob
     pub(crate) fn unigram(
@@ -391,13 +361,9 @@ impl HistoryDict {
         syllables: &[Syllable],
         strategy: LookupStrategy,
     ) -> Vec<(WordId, f64)> {
-        let lock = self
-            .inner
-            .read()
-            .expect("Unable to acquire HistoryDict reader lock");
-        let h = lock.half_life;
-        let g = lock.generation;
-        let total_now = effective_count_f64(lock.unigram_total, g, lock.unigram_total_last_gen, h);
+        let h = self.half_life;
+        let g = self.generation;
+        let total_now = effective_count_f64(self.unigram_total, g, self.unigram_total_last_gen, h);
         let denominator = total_now + Self::UNIGRAM_THRESHOLD;
 
         let score = |e: &UniEntry| {
@@ -406,12 +372,12 @@ impl HistoryDict {
         };
 
         match strategy {
-            LookupStrategy::Standard => lock
+            LookupStrategy::Standard => self
                 .unigrams
                 .get(syllables)
                 .map(|entries| entries.iter().map(score).collect())
                 .unwrap_or_default(),
-            LookupStrategy::FuzzyPartialPrefix => lock
+            LookupStrategy::FuzzyPartialPrefix => self
                 .unigrams
                 .lookup(syllables, strategy)
                 .into_iter()
@@ -421,18 +387,14 @@ impl HistoryDict {
     }
     /// Returns bigram probability in log10 space.
     pub(crate) fn bigram(&self, prev_wid: WordId, wid: WordId) -> f64 {
-        let lock = self
-            .inner
-            .read()
-            .expect("Unable to acquire HistoryDict reader lock");
-        let Some(e) = lock.bigrams.get(&(prev_wid, wid)) else {
+        let Some(e) = self.bigrams.get(&(prev_wid, wid)) else {
             return f64::NEG_INFINITY;
         };
-        let Some(&(t, t_lg)) = lock.bigram_totals.get(&prev_wid) else {
+        let Some(&(t, t_lg)) = self.bigram_totals.get(&prev_wid) else {
             return f64::NEG_INFINITY;
         };
-        let c_eff = effective_count(e.count, lock.generation, e.last_gen, lock.half_life) as f64;
-        let t_eff = effective_count_f64(t, lock.generation, t_lg, lock.half_life);
+        let c_eff = effective_count(e.count, self.generation, e.last_gen, self.half_life) as f64;
+        let t_eff = effective_count_f64(t, self.generation, t_lg, self.half_life);
         (c_eff / (t_eff + Self::BIGRAM_THRESHOLD)).log10()
     }
 }
@@ -465,7 +427,7 @@ mod tests {
     #[test]
     fn unigram_learning_curve() {
         let st = StringTable::new();
-        let hist = HistoryDict::new(st);
+        let mut hist = HistoryDict::new(st);
         let test = &[
             syl![Bopomofo::C, Bopomofo::TONE4],
             syl![Bopomofo::SH, Bopomofo::TONE4],
@@ -473,7 +435,8 @@ mod tests {
 
         assert_eq!(hist.unigram(test, LookupStrategy::Standard), vec![]);
 
-        hist.observe_unigram(hist.new_gen(), test, "測試");
+        let gen_ = hist.new_gen();
+        hist.observe_unigram(gen_, test, "測試");
         let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
         assert!(
             (log10prob - -5.00).abs() < 1e-2,
@@ -481,7 +444,8 @@ mod tests {
             log10prob
         );
 
-        hist.observe_unigram(hist.new_gen(), test, "測試");
+        let gen_ = hist.new_gen();
+        hist.observe_unigram(gen_, test, "測試");
         let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
         assert!(
             (log10prob - -4.69).abs() < 1e-2,
@@ -489,7 +453,8 @@ mod tests {
             log10prob
         );
 
-        hist.observe_unigram(hist.new_gen(), test, "測試");
+        let gen_ = hist.new_gen();
+        hist.observe_unigram(gen_, test, "測試");
         let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
         assert!(
             (log10prob - -4.52).abs() < 1e-2,
@@ -498,7 +463,8 @@ mod tests {
         );
 
         for _ in 0..1000 {
-            hist.observe_unigram(hist.new_gen(), test, "測試");
+            let gen_ = hist.new_gen();
+            hist.observe_unigram(gen_, test, "測試");
         }
         let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
         assert!(
@@ -511,7 +477,7 @@ mod tests {
     #[test]
     fn unigram_decay() {
         let st = StringTable::new();
-        let hist = HistoryDict::new(st);
+        let mut hist = HistoryDict::new(st);
         let test = &[
             syl![Bopomofo::C, Bopomofo::TONE4],
             syl![Bopomofo::SH, Bopomofo::TONE4],
@@ -520,7 +486,8 @@ mod tests {
             syl![Bopomofo::SH, Bopomofo::AN],
             syl![Bopomofo::CH, Bopomofo::U, Bopomofo::TONE2],
         ];
-        hist.observe_unigram(hist.new_gen(), test, "測試");
+        let gen_ = hist.new_gen();
+        hist.observe_unigram(gen_, test, "測試");
         let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
         assert!(
             (log10prob - -5.00).abs() < 1e-2,
@@ -528,7 +495,8 @@ mod tests {
             log10prob
         );
         for _ in 0..50_000 {
-            hist.observe_unigram(hist.new_gen(), remove, "刪除");
+            let gen_ = hist.new_gen();
+            hist.observe_unigram(gen_, remove, "刪除");
         }
         let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
         assert!(
@@ -544,11 +512,12 @@ mod tests {
         let test = st.intern("測試");
         let program = st.intern("程式");
 
-        let hist = HistoryDict::new(st);
+        let mut hist = HistoryDict::new(st);
 
         assert!(hist.bigram(test, program).is_infinite());
 
-        hist.observe_bigram(hist.new_gen(), "測試", "程式");
+        let gen_ = hist.new_gen();
+        hist.observe_bigram(gen_, "測試", "程式");
         let log10prob = hist.bigram(test, program);
         assert!(
             (log10prob - -5.00).abs() < 1e-2,
@@ -556,7 +525,8 @@ mod tests {
             log10prob
         );
 
-        hist.observe_bigram(hist.new_gen(), "測試", "程式");
+        let gen_ = hist.new_gen();
+        hist.observe_bigram(gen_, "測試", "程式");
         let log10prob = hist.bigram(test, program);
         assert!(
             (log10prob - -4.69).abs() < 1e-2,
@@ -564,7 +534,8 @@ mod tests {
             log10prob
         );
 
-        hist.observe_bigram(hist.new_gen(), "測試", "程式");
+        let gen_ = hist.new_gen();
+        hist.observe_bigram(gen_, "測試", "程式");
         let log10prob = hist.bigram(test, program);
         assert!(
             (log10prob - -4.52).abs() < 1e-2,
@@ -573,7 +544,8 @@ mod tests {
         );
 
         for _ in 0..1000 {
-            hist.observe_bigram(hist.new_gen(), "測試", "程式");
+            let gen_ = hist.new_gen();
+            hist.observe_bigram(gen_, "測試", "程式");
         }
         let log10prob = hist.bigram(test, program);
         assert!(
@@ -589,11 +561,12 @@ mod tests {
         let test = st.intern("測試");
         let program = st.intern("程式");
 
-        let hist = HistoryDict::new(st);
+        let mut hist = HistoryDict::new(st);
 
         assert!(hist.bigram(test, program).is_infinite());
 
-        hist.observe_bigram(hist.new_gen(), "測試", "程式");
+        let gen_ = hist.new_gen();
+        hist.observe_bigram(gen_, "測試", "程式");
         let log10prob = hist.bigram(test, program);
         assert!(
             (log10prob - -5.00).abs() < 1e-2,
@@ -601,7 +574,8 @@ mod tests {
             log10prob
         );
 
-        hist.observe_bigram(hist.new_gen(), "測試", "程式");
+        let gen_ = hist.new_gen();
+        hist.observe_bigram(gen_, "測試", "程式");
         let log10prob = hist.bigram(test, program);
         assert!(
             (log10prob - -4.69).abs() < 1e-2,
@@ -609,7 +583,8 @@ mod tests {
             log10prob
         );
 
-        hist.observe_bigram(hist.new_gen(), "測試", "程式");
+        let gen_ = hist.new_gen();
+        hist.observe_bigram(gen_, "測試", "程式");
         let log10prob = hist.bigram(test, program);
         assert!(
             (log10prob - -4.52).abs() < 1e-2,
@@ -618,7 +593,8 @@ mod tests {
         );
 
         for _ in 0..1000 {
-            hist.observe_bigram(hist.new_gen(), "測試", "城市");
+            let gen_ = hist.new_gen();
+            hist.observe_bigram(gen_, "測試", "城市");
         }
         let log10prob = hist.bigram(test, program);
         assert!(
@@ -639,11 +615,12 @@ mod tests {
             syl![Bopomofo::SH, Bopomofo::TONE4],
         ];
 
-        let hist = HistoryDict::new(st.clone());
+        let mut hist = HistoryDict::new(st.clone());
 
         assert_eq!(hist.unigram(test, LookupStrategy::Standard), vec![]);
 
-        hist.observe_unigram(hist.new_gen(), test, "測試");
+        let gen_ = hist.new_gen();
+        hist.observe_unigram(gen_, test, "測試");
         let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
         assert!(
             (log10prob - -5.00).abs() < 1e-2,
@@ -653,7 +630,8 @@ mod tests {
 
         assert!(hist.bigram(test_wid, program_wid).is_infinite());
 
-        hist.observe_bigram(hist.new_gen(), "測試", "程式");
+        let gen_ = hist.new_gen();
+        hist.observe_bigram(gen_, "測試", "程式");
         let log10prob = hist.bigram(test_wid, program_wid);
         assert!(
             (log10prob - -5.00).abs() < 1e-2,
@@ -695,11 +673,12 @@ mod tests {
             syl![Bopomofo::SH, Bopomofo::TONE4],
         ];
 
-        let hist = HistoryDict::new(st.clone());
+        let mut hist = HistoryDict::new(st.clone());
 
         assert_eq!(hist.unigram(test, LookupStrategy::Standard), vec![]);
 
-        hist.observe_unigram(hist.new_gen(), test, "測試");
+        let gen_ = hist.new_gen();
+        hist.observe_unigram(gen_, test, "測試");
         let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
         assert!(
             (log10prob - -5.00).abs() < 1e-2,
@@ -709,7 +688,8 @@ mod tests {
 
         assert!(hist.bigram(test_wid, program_wid).is_infinite());
 
-        hist.observe_bigram(hist.new_gen(), "測試", "程式");
+        let gen_ = hist.new_gen();
+        hist.observe_bigram(gen_, "測試", "程式");
         let log10prob = hist.bigram(test_wid, program_wid);
         assert!(
             (log10prob - -5.00).abs() < 1e-2,
@@ -726,12 +706,13 @@ mod tests {
     #[test]
     fn unigram_fuzzy_partial_prefix() {
         let st = StringTable::new();
-        let hist = HistoryDict::new(st);
+        let mut hist = HistoryDict::new(st);
         let test = &[
             syl![Bopomofo::C, Bopomofo::E, Bopomofo::TONE4],
             syl![Bopomofo::SH, Bopomofo::TONE4],
         ];
-        hist.observe_unigram(hist.new_gen(), test, "測試");
+        let gen_ = hist.new_gen();
+        hist.observe_unigram(gen_, test, "測試");
 
         assert_eq!(
             hist.unigram(test, LookupStrategy::FuzzyPartialPrefix).len(),

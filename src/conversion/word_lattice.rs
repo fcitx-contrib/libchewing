@@ -79,21 +79,20 @@ impl Lattice {
 }
 
 /// Builds word lattice from a composition.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub struct LatticeBuilder {
-    pub dict: CompositeDict,
-    pub lookup_strategy: LookupStrategy,
+    pub strategy: LookupStrategy,
 }
 
 impl LatticeBuilder {
     /// Finds all possible words sequences from a composition then creates a word lattice.
-    pub fn build_lattice(&self, com: &Composition) -> Lattice {
+    pub fn build_lattice(&self, dict: &CompositeDict, com: &Composition) -> Lattice {
         let len = com.len();
         let mut edges = vec![vec![]; len];
         for start in 0..com.symbols.len() {
             let max_end = usize::min(start + SyllableVec::MAX_LEN, com.symbols.len());
             for end in (start + 1)..=max_end {
-                for cand in self.find_words(start, &com.symbols[start..end], com) {
+                for cand in self.find_words(dict, start, &com.symbols[start..end], com) {
                     edges[start].push(Edge {
                         end: end as u8,
                         cand,
@@ -104,7 +103,13 @@ impl LatticeBuilder {
         Lattice { len, edges }
     }
 
-    fn find_words(&self, start: usize, symbols: &[Symbol], com: &Composition) -> Vec<Candidate> {
+    fn find_words(
+        &self,
+        dict: &CompositeDict,
+        start: usize,
+        symbols: &[Symbol],
+        com: &Composition,
+    ) -> Vec<Candidate> {
         if symbols.len() == 1
             && let Some(sym) = symbols[0].to_char()
         {
@@ -164,8 +169,7 @@ impl LatticeBuilder {
             end: end as u8,
         };
 
-        self.dict
-            .lookup(&syllables, self.lookup_strategy)
+        dict.lookup(&syllables, self.strategy)
             .iter()
             .map(|w| w.to_candidate(span))
             .collect()

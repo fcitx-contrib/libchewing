@@ -6,12 +6,13 @@ use std::{
 };
 
 pub use self::chewing::ChewingEngine;
-pub use self::decoder::{Decoder, Hypothesis};
+pub use self::decoder::{Decoder, DecoderCtx, Hypothesis};
 pub use self::rule::RuleFilter;
 pub use self::simple::SimpleEngine;
 pub(crate) use self::symbol::{full_width_symbol_input, special_symbol_input};
 pub use self::word_lattice::{Lattice, LatticeBuilder};
 use crate::{
+    dictionary::{CompositeDict, StringTable},
     model::{Span, WordId},
     zhuyin::Syllable,
 };
@@ -29,7 +30,13 @@ mod word_lattice;
 /// put intervals should cover the whole range of inputs, sorted in first in
 /// first out order.
 pub trait ConversionEngine: Debug {
-    fn convert<'a>(&'a self, comp: &'a Composition) -> Vec<Outcome>;
+    fn convert<'a>(&'a self, ctx: ConvertCtx<'a>, comp: &'a Composition) -> Vec<Outcome>;
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ConvertCtx<'a> {
+    pub dict: &'a CompositeDict,
+    pub string_table: &'a StringTable,
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]

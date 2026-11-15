@@ -6,7 +6,8 @@ use std::{
 use anyhow::{Context, Result};
 use chewing::{
     conversion::{
-        ChewingEngine, Composition, ConversionEngine, Decoder, LatticeBuilder, RuleFilter, Symbol,
+        ChewingEngine, Composition, ConversionEngine, ConvertCtx, Decoder, LatticeBuilder,
+        RuleFilter, Symbol,
     },
     dictionary::{CompositeDict, LookupStrategy, StringTable},
     lm::{LoadMode, StaticDict, StaticLm},
@@ -47,21 +48,15 @@ pub(crate) fn eval(search_path: &str, model_bin: &str, alpha: f64, verbose: bool
     );
 
     let lattice_builder = LatticeBuilder {
-        dict,
-        lookup_strategy: LookupStrategy::Standard,
+        strategy: LookupStrategy::Standard,
     };
-    let decoder = Decoder {
-        lm,
-        hist: HistoryDict::new(string_table.clone()),
-        lambda: alpha,
-    };
+    let decoder = Decoder { lm, lambda: alpha };
 
     let rule_filter = RuleFilter::new(string_table.clone());
 
     let engine = ChewingEngine {
         word_lattice_builder: lattice_builder,
         decoder,
-        string_table,
         rule_filter,
     };
 
@@ -105,7 +100,12 @@ pub(crate) fn eval(search_path: &str, model_bin: &str, alpha: f64, verbose: bool
                         }
                     }
 
-                    if let Some(outcome) = engine.convert(&comp).get(0) {
+                    let ctx = ConvertCtx {
+                        dict: &dict,
+                        string_table: &string_table,
+                    };
+
+                    if let Some(outcome) = engine.convert(ctx, &comp).get(0) {
                         let result: String = outcome
                             .intervals
                             .iter()

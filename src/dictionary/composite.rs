@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Instant};
+use std::time::Instant;
 
 use crate::{
     dictionary::LookupStrategy,
@@ -8,18 +8,13 @@ use crate::{
     zhuyin::Syllable,
 };
 
-#[derive(Clone, Debug)]
-pub struct CompositeDict {
-    inner: Arc<CompositeDictInner>,
-}
-
 #[derive(Debug)]
-struct CompositeDictInner {
-    static_dict: StaticDict,
-    rare_dict: StaticDict,
-    history_dict: HistoryDict,
-    session_dict: SessionHistoryDict,
-    user_dict: UserDict,
+pub struct CompositeDict {
+    pub(crate) static_dict: StaticDict,
+    pub(crate) rare_dict: StaticDict,
+    pub(crate) history_dict: HistoryDict,
+    pub(crate) session_dict: SessionHistoryDict,
+    pub(crate) user_dict: UserDict,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -49,27 +44,24 @@ impl CompositeDict {
         user_dict: UserDict,
     ) -> CompositeDict {
         CompositeDict {
-            inner: Arc::new(CompositeDictInner {
-                static_dict,
-                rare_dict,
-                history_dict,
-                session_dict,
-                user_dict,
-            }),
+            static_dict,
+            rare_dict,
+            history_dict,
+            session_dict,
+            user_dict,
         }
     }
 
     pub fn lookup(&self, syllables: &[Syllable], strategy: LookupStrategy) -> Vec<CompositeWord> {
         // base value
         let mut res: Vec<_> = self
-            .inner
             .static_dict
             .lookup(syllables, strategy)
             .into_iter()
             .map(|wid| (wid, f64::NEG_INFINITY, None))
             .collect();
         // rare boost
-        for wid in self.inner.rare_dict.lookup(syllables, strategy) {
+        for wid in self.rare_dict.lookup(syllables, strategy) {
             const RARE_BOOST: i8 = UserDict::MIN + 1;
             if let Some(pos) = res.iter().position(|cand| cand.0 == wid) {
                 res[pos].2 = Some(RARE_BOOST);
@@ -78,7 +70,7 @@ impl CompositeDict {
             }
         }
         // history boost
-        for (wid, hist_prob) in self.inner.history_dict.unigram(syllables, strategy) {
+        for (wid, hist_prob) in self.history_dict.unigram(syllables, strategy) {
             if let Some(pos) = res.iter().position(|cand| cand.0 == wid) {
                 res[pos].1 = hist_prob;
             } else {
@@ -86,7 +78,7 @@ impl CompositeDict {
             }
         }
         let now = Instant::now();
-        for (wid, bonus) in self.inner.session_dict.lookup(now, syllables, strategy) {
+        for (wid, bonus) in self.session_dict.lookup(now, syllables, strategy) {
             if let Some(pos) = res.iter().position(|cand| cand.0 == wid) {
                 res[pos].1 += bonus;
             } else {
@@ -94,14 +86,14 @@ impl CompositeDict {
             }
         }
         // user boost
-        for (wid, user_pref) in self.inner.user_dict.lookup(syllables, strategy) {
+        for (wid, user_pref) in self.user_dict.lookup(syllables, strategy) {
             if let Some(pos) = res.iter().position(|w| w.0 == wid) {
                 res[pos].2 = Some(user_pref);
             } else {
                 res.push((wid, f64::NEG_INFINITY, Some(user_pref)));
             }
         }
-        let banned = self.inner.user_dict.lookup_banned(syllables, strategy);
+        let banned = self.user_dict.lookup_banned(syllables, strategy);
         res.into_iter()
             .filter(|cand| !banned.contains(&cand.0))
             .map(|cand| CompositeWord {

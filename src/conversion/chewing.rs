@@ -3,10 +3,9 @@ use std::fmt::Debug;
 use bstr::ByteSlice;
 use log::{Level, debug, log_enabled};
 
-use super::{Composition, ConversionEngine, Gap, Interval, Outcome};
+use super::{Composition, ConversionEngine, ConvertCtx, Gap, Interval, Outcome};
 use crate::{
-    conversion::{Decoder, LatticeBuilder, rule::RuleFilter},
-    dictionary::StringTable,
+    conversion::{Decoder, DecoderCtx, LatticeBuilder, rule::RuleFilter},
     model::{Candidate, Span},
 };
 
@@ -16,16 +15,23 @@ pub struct ChewingEngine {
     pub word_lattice_builder: LatticeBuilder,
     pub decoder: Decoder,
     pub rule_filter: RuleFilter,
-    pub string_table: StringTable,
 }
 
 impl ChewingEngine {
     const MAX_RECALL: u8 = 100;
     const MAX_OUT: usize = 10;
+}
 
-    pub(crate) fn convert<'a>(&'a self, com: &'a Composition) -> Vec<Outcome> {
-        let lattice = self.word_lattice_builder.build_lattice(com);
-        let first_pass = self.decoder.decoden(lattice, Self::MAX_RECALL);
+impl ConversionEngine for ChewingEngine {
+    fn convert<'a>(&'a self, ctx: ConvertCtx<'a>, com: &'a Composition) -> Vec<Outcome> {
+        let lattice = self.word_lattice_builder.build_lattice(ctx.dict, com);
+        let first_pass = self.decoder.decoden(
+            DecoderCtx {
+                hist: &ctx.dict.history_dict,
+            },
+            lattice,
+            Self::MAX_RECALL,
+        );
         let hypothesis = self.rule_filter.rerank(first_pass);
 
         hypothesis
@@ -42,7 +48,7 @@ impl ChewingEngine {
                             (Span::default(), "<unk>".to_string().into_boxed_str(), false)
                         }
                         Candidate::Word { wid, span, .. } => {
-                            let text = self
+                            let text = ctx
                                 .string_table
                                 .get_text(wid)
                                 .unwrap_or("<unk>".into())
@@ -74,12 +80,6 @@ impl ChewingEngine {
                 }
             })
             .collect()
-    }
-}
-
-impl ConversionEngine for ChewingEngine {
-    fn convert<'a>(&'a self, comp: &'a Composition) -> Vec<Outcome> {
-        ChewingEngine::convert(self, comp)
     }
 }
 
@@ -117,8 +117,8 @@ fn glue_fn(com: &Composition, mut acc: Vec<Interval>, interval: Interval) -> Vec
 mod tests {
     use crate::{
         conversion::{
-            ChewingEngine, Composition, Decoder, Gap, Interval, LatticeBuilder, Selection, Symbol,
-            rule::RuleFilter,
+            ChewingEngine, Composition, ConversionEngine, ConvertCtx, Decoder, Gap, Interval,
+            LatticeBuilder, Selection, Symbol, rule::RuleFilter,
         },
         dictionary::{CompositeDict, LookupStrategy, StringTable},
         lm::{StaticDict, StaticLm},
@@ -129,7 +129,7 @@ mod tests {
     };
 
     fn test_dictionary(string_table: StringTable) -> CompositeDict {
-        let user_dict = UserDict::new(string_table.clone());
+        let mut user_dict = UserDict::new(string_table.clone());
 
         user_dict.insert(&[syl![G, U, O, TONE2]], "國");
         user_dict.insert(&[syl![M, I, EN, TONE2]], "民");
@@ -168,19 +168,20 @@ mod tests {
     fn convert_simple_chinese_composition() {
         let string_table = StringTable::new();
         let dict = test_dictionary(string_table.clone());
+        let ctx = ConvertCtx {
+            dict: &dict,
+            string_table: &string_table.clone(),
+        };
         let word_lattice_builder = LatticeBuilder {
-            dict,
-            lookup_strategy: LookupStrategy::Standard,
+            strategy: LookupStrategy::Standard,
         };
         let rule_filter = RuleFilter::new(string_table.clone());
         let engine = ChewingEngine {
             word_lattice_builder,
             decoder: Decoder {
                 lm: StaticLm::new(),
-                hist: HistoryDict::new(string_table.clone()),
                 lambda: Decoder::LAMBDA,
             },
-            string_table,
             rule_filter,
         };
         let mut composition = Composition::new();
@@ -218,7 +219,7 @@ mod tests {
                     text: "代表".into()
                 },
             ],
-            engine.convert(&composition)[0].intervals
+            engine.convert(ctx, &composition)[0].intervals
         );
     }
 
@@ -226,19 +227,20 @@ mod tests {
     fn convert_chinese_composition_with_breaks() {
         let string_table = StringTable::new();
         let dict = test_dictionary(string_table.clone());
+        let ctx = ConvertCtx {
+            dict: &dict,
+            string_table: &string_table.clone(),
+        };
         let word_lattice_builder = LatticeBuilder {
-            dict,
-            lookup_strategy: LookupStrategy::Standard,
+            strategy: LookupStrategy::Standard,
         };
         let rule_filter = RuleFilter::new(string_table.clone());
         let engine = ChewingEngine {
             word_lattice_builder,
             decoder: Decoder {
                 lm: StaticLm::new(),
-                hist: HistoryDict::new(string_table.clone()),
                 lambda: Decoder::LAMBDA,
             },
-            string_table,
             rule_filter,
         };
         let mut composition = Composition::new();
@@ -292,7 +294,7 @@ mod tests {
                     text: "表".into()
                 },
             ],
-            engine.convert(&composition)[0].intervals
+            engine.convert(ctx, &composition)[0].intervals
         );
     }
 
@@ -300,19 +302,20 @@ mod tests {
     fn convert_chinese_composition_with_good_selection() {
         let string_table = StringTable::new();
         let dict = test_dictionary(string_table.clone());
+        let ctx = ConvertCtx {
+            dict: &dict,
+            string_table: &string_table.clone(),
+        };
         let word_lattice_builder = LatticeBuilder {
-            dict,
-            lookup_strategy: LookupStrategy::Standard,
+            strategy: LookupStrategy::Standard,
         };
         let rule_filter = RuleFilter::new(string_table.clone());
         let engine = ChewingEngine {
             word_lattice_builder,
             decoder: Decoder {
                 lm: StaticLm::new(),
-                hist: HistoryDict::new(string_table.clone()),
                 lambda: Decoder::LAMBDA,
             },
-            string_table: string_table.clone(),
             rule_filter,
         };
         let mut composition = Composition::new();
@@ -355,7 +358,7 @@ mod tests {
                     text: "戴錶".into()
                 },
             ],
-            engine.convert(&composition)[0].intervals
+            engine.convert(ctx, &composition)[0].intervals
         );
     }
 
@@ -364,19 +367,20 @@ mod tests {
     fn convert_chinese_composition_with_substring_selection() {
         let string_table = StringTable::new();
         let dict = test_dictionary(string_table.clone());
+        let ctx = ConvertCtx {
+            dict: &dict,
+            string_table: &string_table.clone(),
+        };
         let word_lattice_builder = LatticeBuilder {
-            dict,
-            lookup_strategy: LookupStrategy::Standard,
+            strategy: LookupStrategy::Standard,
         };
         let rule_filter = RuleFilter::new(string_table.clone());
         let engine = ChewingEngine {
             word_lattice_builder,
             decoder: Decoder {
                 lm: StaticLm::new(),
-                hist: HistoryDict::new(string_table.clone()),
                 lambda: Decoder::LAMBDA,
             },
-            string_table: string_table.clone(),
             rule_filter,
         };
         let mut composition = Composition::new();
@@ -401,7 +405,7 @@ mod tests {
                 is_phrase: true,
                 text: "新酷音".into()
             }],
-            engine.convert(&composition)[0].intervals
+            engine.convert(ctx, &composition)[0].intervals
         );
     }
 
@@ -409,19 +413,20 @@ mod tests {
     fn multiple_single_word_selection() {
         let string_table = StringTable::new();
         let dict = test_dictionary(string_table.clone());
+        let ctx = ConvertCtx {
+            dict: &dict,
+            string_table: &string_table.clone(),
+        };
         let word_lattice_builder = LatticeBuilder {
-            dict,
-            lookup_strategy: LookupStrategy::Standard,
+            strategy: LookupStrategy::Standard,
         };
         let rule_filter = RuleFilter::new(string_table.clone());
         let engine = ChewingEngine {
             word_lattice_builder,
             decoder: Decoder {
                 lm: StaticLm::new(),
-                hist: HistoryDict::new(string_table.clone()),
                 lambda: Decoder::LAMBDA,
             },
-            string_table: string_table.clone(),
             rule_filter,
         };
         let mut composition = Composition::new();
@@ -462,7 +467,7 @@ mod tests {
                     text: "錶".into()
                 }
             ],
-            engine.convert(&composition)[0].intervals
+            engine.convert(ctx, &composition)[0].intervals
         );
     }
 
@@ -470,19 +475,20 @@ mod tests {
     fn convert_cycle_alternatives() {
         let string_table = StringTable::new();
         let dict = test_dictionary(string_table.clone());
+        let ctx = ConvertCtx {
+            dict: &dict,
+            string_table: &string_table.clone(),
+        };
         let word_lattice_builder = LatticeBuilder {
-            dict,
-            lookup_strategy: LookupStrategy::Standard,
+            strategy: LookupStrategy::Standard,
         };
         let rule_filter = RuleFilter::new(string_table.clone());
         let engine = ChewingEngine {
             word_lattice_builder,
             decoder: Decoder {
                 lm: StaticLm::new(),
-                hist: HistoryDict::new(string_table.clone()),
                 lambda: Decoder::LAMBDA,
             },
-            string_table: string_table.clone(),
             rule_filter,
         };
         let mut composition = Composition::new();
@@ -511,7 +517,7 @@ mod tests {
                     text: "一下".into()
                 }
             ],
-            engine.convert(&composition)[0].intervals
+            engine.convert(ctx, &composition)[0].intervals
         );
         assert_eq!(
             vec![
@@ -530,7 +536,7 @@ mod tests {
                     text: "下".into()
                 }
             ],
-            engine.convert(&composition)[1].intervals
+            engine.convert(ctx, &composition)[1].intervals
         );
         assert_eq!(
             Some(vec![
@@ -550,7 +556,7 @@ mod tests {
                 }
             ]),
             engine
-                .convert(&composition)
+                .convert(ctx, &composition)
                 .into_iter()
                 .cycle()
                 .nth(2)
@@ -562,26 +568,27 @@ mod tests {
     fn convert_collapses_equal_text_resegmentations() {
         let string_table = StringTable::new();
         let dict = test_dictionary(string_table.clone());
+        let ctx = ConvertCtx {
+            dict: &dict,
+            string_table: &string_table.clone(),
+        };
         let word_lattice_builder = LatticeBuilder {
-            dict,
-            lookup_strategy: LookupStrategy::Standard,
+            strategy: LookupStrategy::Standard,
         };
         let rule_filter = RuleFilter::new(string_table.clone());
         let engine = ChewingEngine {
             word_lattice_builder,
             decoder: Decoder {
                 lm: StaticLm::new(),
-                hist: HistoryDict::new(string_table.clone()),
                 lambda: Decoder::LAMBDA,
             },
-            string_table: string_table.clone(),
             rule_filter,
         };
         let mut composition = Composition::new();
         for _ in 0..80 {
             composition.push(Symbol::from(syl![H, A]));
         }
-        let outcomes = engine.convert(&composition);
+        let outcomes = engine.convert(ctx, &composition);
         // Every segmentation of 80 ㄏㄚ (e.g. 40x哈哈, 39x哈哈+2x哈, …) renders to
         // the identical visible string, so de-duplicating by text leaves exactly
         // one candidate instead of dozens of equal-looking re-segmentations.

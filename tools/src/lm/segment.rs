@@ -7,7 +7,7 @@ use std::{
 
 use anyhow::Result;
 use chewing::{
-    conversion::{Decoder, Lattice},
+    conversion::{Decoder, DecoderCtx, Lattice},
     dictionary::StringTable,
     lm::{LoadMode, StaticLm},
     model::Candidate,
@@ -20,9 +20,10 @@ pub(crate) fn segment(static_lm: &Path, words: &Path) -> Result<()> {
 
     let stdin = stdin().lock();
 
+    let hist = HistoryDict::new(string_table.clone());
+
     let decoder = Decoder {
         lm,
-        hist: HistoryDict::new(string_table.clone()),
         lambda: Decoder::LAMBDA,
     };
 
@@ -47,7 +48,7 @@ pub(crate) fn segment(static_lm: &Path, words: &Path) -> Result<()> {
                         return;
                     };
                     let lattice = Lattice::from_str(&line, |s| string_table.get_wid(s));
-                    let hypotheses = decoder.decoden(lattice, 1);
+                    let hypotheses = decoder.decoden(DecoderCtx { hist: &hist }, lattice, 1);
                     for hyp in hypotheses {
                         let mut segmented = String::new();
                         for (i, segstr) in hyp

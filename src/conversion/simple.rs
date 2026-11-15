@@ -1,18 +1,15 @@
 use crate::{
-    conversion::{Composition, ConversionEngine, Interval, Outcome},
-    dictionary::{CompositeDict, LookupStrategy, StringTable},
+    conversion::{Composition, ConversionEngine, ConvertCtx, Interval, Outcome},
+    dictionary::LookupStrategy,
     model::Span,
 };
 
 /// Simple engine does not perform any intelligent conversion.
 #[derive(Debug)]
-pub struct SimpleEngine {
-    pub string_table: StringTable,
-    pub dict: CompositeDict,
-}
+pub struct SimpleEngine;
 
-impl SimpleEngine {
-    pub fn convert<'a>(&'a self, comp: &'a Composition) -> Vec<Outcome> {
+impl ConversionEngine for SimpleEngine {
+    fn convert<'a>(&'a self, ctx: ConvertCtx<'a>, comp: &'a Composition) -> Vec<Outcome> {
         let mut intervals = vec![];
 
         for (i, sym) in comp.symbols().iter().enumerate() {
@@ -35,7 +32,7 @@ impl SimpleEngine {
                     text: sym.to_char().unwrap().to_string().into_boxed_str(),
                 });
             } else {
-                let phrase = self
+                let phrase = ctx
                     .dict
                     .lookup(&[sym.to_syllable().unwrap()], LookupStrategy::Standard)
                     .first()
@@ -43,7 +40,7 @@ impl SimpleEngine {
                 let phrase_str = phrase.map_or_else(
                     || sym.to_syllable().unwrap().to_string(),
                     |cand| {
-                        self.string_table
+                        ctx.string_table
                             .get_text(cand.wid)
                             .unwrap_or("".into())
                             .to_string()
@@ -62,7 +59,7 @@ impl SimpleEngine {
             }
         }
         intervals.extend(comp.selections().into_iter().filter_map(|s| {
-            if let Some(text) = self.string_table.get_text(s.wid) {
+            if let Some(text) = ctx.string_table.get_text(s.wid) {
                 Some(Interval {
                     src_span: Span {
                         start: s.start as u8,
@@ -85,17 +82,11 @@ impl SimpleEngine {
     }
 }
 
-impl ConversionEngine for SimpleEngine {
-    fn convert<'a>(&'a self, comp: &'a Composition) -> Vec<Outcome> {
-        SimpleEngine::convert(self, comp)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::SimpleEngine;
     use crate::{
-        conversion::{Composition, Interval, Outcome, Symbol},
+        conversion::{Composition, ConversionEngine, ConvertCtx, Interval, Outcome, Symbol},
         dictionary::{CompositeDict, StringTable},
         lm::StaticDict,
         model::Span,
@@ -105,7 +96,7 @@ mod tests {
     };
 
     fn test_dictionary(string_table: StringTable) -> CompositeDict {
-        let user_dict = UserDict::new(string_table.clone());
+        let mut user_dict = UserDict::new(string_table.clone());
 
         user_dict.insert(&[syl![G, U, O, TONE2]], "國");
         user_dict.insert(&[syl![M, I, EN, TONE2]], "民");
@@ -144,7 +135,11 @@ mod tests {
     fn convert_simple_chinese_composition() {
         let string_table = StringTable::new();
         let dict = test_dictionary(string_table.clone());
-        let engine = SimpleEngine { string_table, dict };
+        let ctx = ConvertCtx {
+            dict: &dict,
+            string_table: &string_table.clone(),
+        };
+        let engine = SimpleEngine;
         let mut composition = Composition::new();
         for sym in [
             Symbol::from(syl![G, U, O, TONE2]),
@@ -204,7 +199,7 @@ mod tests {
                 ],
                 cost: 0.0
             }],
-            engine.convert(&composition)
+            engine.convert(ctx, &composition)
         );
     }
 }

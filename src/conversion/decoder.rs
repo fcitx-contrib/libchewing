@@ -19,8 +19,6 @@ use crate::{
 pub struct Decoder {
     /// Bigram and unigram language model.
     pub lm: StaticLm,
-    /// User history based bigram language model.
-    pub hist: HistoryDict,
     /// Bigram to unigram back-off weight.
     ///
     /// [`Decoder::LAMBDA`] can be used as the default.
@@ -28,6 +26,11 @@ pub struct Decoder {
     /// Valid lambda should be between 0.1 and 0.9. Values outside of that
     /// range will ruin the decoding accuracy.
     pub lambda: f64,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct DecoderCtx<'a> {
+    pub hist: &'a HistoryDict,
 }
 
 /// A possible sentence output.
@@ -53,7 +56,7 @@ impl Decoder {
     /// # Returns
     ///
     /// A list of [`Hypothesis`] sorted from most likely to least likely.
-    pub fn decoden(&self, mut lattice: Lattice, n: u8) -> Vec<Hypothesis> {
+    pub fn decoden(&self, ctx: DecoderCtx<'_>, mut lattice: Lattice, n: u8) -> Vec<Hypothesis> {
         if lattice.edges.is_empty() {
             return vec![Hypothesis::default()];
         }
@@ -69,7 +72,7 @@ impl Decoder {
                 .map(|e| {
                     (
                         e.end,
-                        OrderedF64(self.cost_fun(&Candidate::None, &e.cand)),
+                        OrderedF64(self.cost_fun(ctx, &Candidate::None, &e.cand)),
                         e.clone(),
                     )
                 })
@@ -83,7 +86,7 @@ impl Decoder {
             }
         }
 
-        let paths = find_k_paths(n, &lattice, |w1, w2| self.cost_fun(w1, w2));
+        let paths = find_k_paths(n, &lattice, |w1, w2| self.cost_fun(ctx, w1, w2));
 
         debug_assert!(!paths.is_empty());
         paths
@@ -93,13 +96,13 @@ impl Decoder {
     /// # Returns
     ///
     /// Candidates sorted from most likely to least likely.
-    pub fn rank(&self, candidates: Vec<CompositeWord>) -> Vec<CompositeWord> {
+    pub fn rank(&self, ctx: DecoderCtx<'_>, candidates: Vec<CompositeWord>) -> Vec<CompositeWord> {
         let span = Span::default();
         let mut ranked: Vec<_> = candidates
             .iter()
             .map(|c| {
                 (
-                    OrderedF64(self.cost_fun(&Candidate::None, &c.to_candidate(span))),
+                    OrderedF64(self.cost_fun(ctx, &Candidate::None, &c.to_candidate(span))),
                     c,
                 )
             })
@@ -107,7 +110,7 @@ impl Decoder {
         ranked.sort_by_key(|&(cost, _)| cost);
         ranked.into_iter().map(|(_, w)| w.clone()).collect()
     }
-    fn cost_fun(&self, w1: &Candidate, w2: &Candidate) -> f64 {
+    fn cost_fun(&self, ctx: DecoderCtx<'_>, w1: &Candidate, w2: &Candidate) -> f64 {
         let (wid1, wid2) = match (w1, w2) {
             (Candidate::Word { wid: a, .. }, Candidate::Word { wid: b, .. }) => (*a, *b),
             (_, Candidate::Grapheme { .. }) => {
@@ -133,7 +136,7 @@ impl Decoder {
         );
         let p_bi = log10_sum_exp(
             LOG10_LAMBDA_BASE_BIGRAM + self.lm.bigram(wid1, wid2),
-            LOG10_LAMBDA_HIST_BIGRAM + self.hist.bigram(wid1, wid2),
+            LOG10_LAMBDA_HIST_BIGRAM + ctx.hist.bigram(wid1, wid2),
         );
         // Linear interpolation unigram and bigram
         let bigram_weight = self.lambda.log10();

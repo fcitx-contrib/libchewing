@@ -25,8 +25,8 @@ use self::{
 };
 use crate::{
     conversion::{
-        ChewingEngine, ConversionEngine, Decoder, Interval, LatticeBuilder, Outcome, RuleFilter,
-        Selection, SimpleEngine, Symbol, full_width_symbol_input, special_symbol_input,
+        ChewingEngine, ConversionEngine, ConvertCtx, Decoder, Interval, LatticeBuilder, Outcome,
+        RuleFilter, Selection, SimpleEngine, Symbol, full_width_symbol_input, special_symbol_input,
     },
     dictionary::{CompositeDict, LookupStrategy, StringTable},
     editor::{action::Action, keybind::Keybinding},
@@ -183,9 +183,6 @@ pub(crate) struct SharedState {
     conv: Box<dyn ConversionEngine>,
     string_table: StringTable,
     dict: CompositeDict,
-    user_dict: UserDict,
-    hist_dict: HistoryDict,
-    session_dict: SessionHistoryDict,
     decoder: Decoder,
     abbr: AbbrevTable,
     keybindings: Vec<Keybinding>,
@@ -293,21 +290,14 @@ impl Editor {
 
             let session_dict = SessionHistoryDict::new(string_table.clone());
 
-            let composite_dict = CompositeDict::new(
-                static_dict,
-                rare_dict,
-                hist_dict.clone(),
-                session_dict.clone(),
-                user_dict.clone(),
-            );
+            let composite_dict =
+                CompositeDict::new(static_dict, rare_dict, hist_dict, session_dict, user_dict);
 
             let word_lattice_builder = LatticeBuilder {
-                dict: composite_dict.clone(),
-                lookup_strategy: LookupStrategy::Standard,
+                strategy: LookupStrategy::Standard,
             };
             let decoder = Decoder {
                 lm,
-                hist: hist_dict.clone(),
                 lambda: Decoder::LAMBDA,
             };
 
@@ -316,7 +306,6 @@ impl Editor {
             let conversion_engine = Box::new(ChewingEngine {
                 word_lattice_builder,
                 decoder: decoder.clone(),
-                string_table: string_table.clone(),
                 rule_filter,
             });
 
@@ -334,9 +323,6 @@ impl Editor {
                 conversion_engine,
                 string_table,
                 composite_dict,
-                user_dict,
-                hist_dict,
-                session_dict,
                 decoder,
                 abbrev,
                 sym_sel,
@@ -350,9 +336,6 @@ impl Editor {
         conv: Box<dyn ConversionEngine>,
         string_table: StringTable,
         dict: CompositeDict,
-        user_dict: UserDict,
-        hist_dict: HistoryDict,
-        session_dict: SessionHistoryDict,
         decoder: Decoder,
         abbr: AbbrevTable,
         sym_sel: SymbolSelector,
@@ -365,9 +348,6 @@ impl Editor {
                 conv,
                 string_table,
                 dict,
-                user_dict,
-                hist_dict,
-                session_dict,
                 decoder,
                 abbr,
                 keybindings: Self::keybindings_default(),
@@ -462,26 +442,19 @@ impl Editor {
             let mut rule_filter = RuleFilter::new(self.shared.string_table.clone());
             rule_filter.enable();
             self.shared.conv = match self.shared.options.conversion_engine {
-                ConversionEngineKind::SimpleEngine => Box::new(SimpleEngine {
-                    string_table: self.shared.string_table.clone(),
-                    dict: self.shared.dict.clone(),
-                }),
+                ConversionEngineKind::SimpleEngine => Box::new(SimpleEngine),
                 ConversionEngineKind::ChewingEngine => Box::new(ChewingEngine {
                     word_lattice_builder: LatticeBuilder {
-                        dict: self.shared.dict.clone(),
-                        lookup_strategy: LookupStrategy::Standard,
+                        strategy: LookupStrategy::Standard,
                     },
                     decoder: self.shared.decoder.clone(),
-                    string_table: self.shared.string_table.clone(),
                     rule_filter,
                 }),
                 ConversionEngineKind::FuzzyChewingEngine => Box::new(ChewingEngine {
                     word_lattice_builder: LatticeBuilder {
-                        dict: self.shared.dict.clone(),
-                        lookup_strategy: LookupStrategy::FuzzyPartialPrefix,
+                        strategy: LookupStrategy::FuzzyPartialPrefix,
                     },
                     decoder: self.shared.decoder.clone(),
-                    string_table: self.shared.string_table.clone(),
                     rule_filter,
                 }),
             }
@@ -503,7 +476,7 @@ impl Editor {
         self.shared.com.symbols()
     }
     pub fn user_dict(&self) -> &UserDict {
-        &self.shared.user_dict
+        &self.shared.dict.user_dict
     }
     pub fn learn_phrase(
         &mut self,
@@ -765,9 +738,6 @@ impl Editor {
     }
     pub fn flush(&self) {
         if let Some(ud) = self.shared.user_datadir.clone() {
-            let user_dict = self.shared.user_dict.clone();
-            let hist_dict = self.shared.hist_dict.clone();
-
             let mut file_options = File::options();
             file_options.create(true).write(true);
 
@@ -788,7 +758,12 @@ impl Editor {
                     return;
                 }
             };
-            if let Err(err) = user_dict.to_writer(BufWriter::new(temp_file)) {
+            if let Err(err) = self
+                .shared
+                .dict
+                .user_dict
+                .to_writer(BufWriter::new(temp_file))
+            {
                 error!("Unable to write user dict file: {err}");
                 let _ = fs::remove_file(&temp_path);
                 return;
@@ -809,7 +784,12 @@ impl Editor {
                     return;
                 }
             };
-            if let Err(err) = hist_dict.to_writer(BufWriter::new(temp_file)) {
+            if let Err(err) = self
+                .shared
+                .dict
+                .history_dict
+                .to_writer(BufWriter::new(temp_file))
+            {
                 error!("Unable to write user dict file: {err}");
                 let _ = fs::remove_file(&temp_path);
                 return;
@@ -843,7 +823,11 @@ impl SharedState {
         self.nth_conversion = 0;
     }
     fn conversion(&self) -> Vec<Interval> {
-        let paths = self.conv.convert(self.com.as_ref());
+        let ctx = ConvertCtx {
+            dict: &self.dict,
+            string_table: &self.string_table,
+        };
+        let paths = self.conv.convert(ctx, self.com.as_ref());
         if paths.is_empty() {
             return vec![];
         }
@@ -856,7 +840,11 @@ impl SharedState {
             .collect::<String>()
     }
     fn hypotheses(&self) -> Vec<Outcome> {
-        self.conv.convert(self.com.as_ref())
+        let ctx = ConvertCtx {
+            dict: &self.dict,
+            string_table: &self.string_table,
+        };
+        self.conv.convert(ctx, self.com.as_ref())
     }
     fn intervals(&self) -> impl DoubleEndedIterator<Item = Interval> + use<> {
         self.conversion().into_iter()
@@ -930,6 +918,7 @@ impl SharedState {
             .take(end - start)
             .collect::<String>();
         if self
+            .dict
             .user_dict
             .lookup(&syllables, LookupStrategy::Standard)
             .into_iter()
@@ -963,24 +952,29 @@ impl SharedState {
                 );
             }
             let wid = self.string_table.intern(phrase);
-            let phrases = self.user_dict.lookup(syllables, LookupStrategy::Standard);
+            let phrases = self
+                .dict
+                .user_dict
+                .lookup(syllables, LookupStrategy::Standard);
             if !phrases.iter().any(|p| p.0 == wid) {
-                self.user_dict.insert(syllables, phrase);
+                self.dict.user_dict.insert(syllables, phrase);
                 return Ok(());
             }
-            self.hist_dict
-                .observe_unigram(self.hist_dict.new_gen(), syllables, phrase);
+            let new_gen = self.dict.history_dict.new_gen();
+            self.dict
+                .history_dict
+                .observe_unigram(new_gen, syllables, phrase);
             self.dirty_level += 1;
             Ok(())
         })
     }
     fn unlearn_phrase(&mut self, syllables: &[Syllable], phrase: &str) -> Result<(), EditorError> {
         if syllables.len() == 1 {
-            self.user_dict.remove(syllables, phrase);
+            self.dict.user_dict.remove(syllables, phrase);
         } else {
-            self.user_dict.ban(syllables, phrase);
+            self.dict.user_dict.ban(syllables, phrase);
         }
-        self.hist_dict.remove(syllables, phrase);
+        self.dict.history_dict.remove(syllables, phrase);
         self.dirty_level += 1;
         Ok(())
     }
@@ -1045,7 +1039,7 @@ impl SharedState {
         self.last_key_behavior = EditorKeyBehavior::Commit;
     }
     fn auto_learn(&mut self, intervals: &[Interval]) {
-        let g = self.hist_dict.new_gen();
+        let g = self.dict.history_dict.new_gen();
         let now = Instant::now();
         debug!("intervals {:?}", intervals);
         for subclause in intervals.chunk_by(|a, b| a.is_phrase && b.is_phrase) {
@@ -1060,11 +1054,11 @@ impl SharedState {
             let mut prev: Option<String> = None;
             for (syllables, word) in iter {
                 debug!("autolearn unigram {:?} as {}", &syllables, &word);
-                self.hist_dict.observe_unigram(g, &syllables, &word);
-                self.session_dict.observe(now, &syllables, &word);
+                self.dict.history_dict.observe_unigram(g, &syllables, &word);
+                self.dict.session_dict.observe(now, &syllables, &word);
                 if let Some(prev) = prev {
                     debug!("autolearn bigram ({}, {})", prev, word);
-                    self.hist_dict.observe_bigram(g, &prev, &word);
+                    self.dict.history_dict.observe_bigram(g, &prev, &word);
                 }
                 prev = Some(word);
                 self.dirty_level += 1;
@@ -2239,19 +2233,17 @@ impl EditorBuilder {
         let dict = CompositeDict::new(
             self.static_dict.clone(),
             self.rare_dict.clone(),
-            self.history_dict.clone(),
-            session_dict.clone(),
-            self.user_dict.clone(),
+            self.history_dict,
+            session_dict,
+            self.user_dict,
         );
 
         let word_lattice_builder = LatticeBuilder {
-            dict: dict.clone(),
-            lookup_strategy: self.lookup_strategy,
+            strategy: self.lookup_strategy,
         };
 
         let decoder = Decoder {
             lm: self.lm,
-            hist: self.history_dict.clone(),
             lambda: Decoder::LAMBDA,
         };
 
@@ -2261,7 +2253,6 @@ impl EditorBuilder {
         let conversion_engine = Box::new(ChewingEngine {
             word_lattice_builder,
             decoder: decoder.clone(),
-            string_table: self.string_table.clone(),
             rule_filter,
         });
 
@@ -2270,9 +2261,6 @@ impl EditorBuilder {
             conversion_engine,
             self.string_table,
             dict,
-            self.user_dict,
-            self.history_dict,
-            session_dict,
             decoder,
             self.abbrev,
             self.sym_sel,
@@ -2390,7 +2378,7 @@ mod tests {
             string_table.get_wid("測").unwrap(),
         );
         let dict = dict_builder.build();
-        let user_dict = UserDict::new(string_table.clone());
+        let mut user_dict = UserDict::new(string_table.clone());
         user_dict.boost(&[syl![bpmf::C, bpmf::E, bpmf::TONE4]], "測");
         let mut editor = EditorBuilder::new()
             .string_table(string_table)
@@ -2446,7 +2434,7 @@ mod tests {
             string_table.get_wid("測").unwrap(),
         );
         let dict = dict_builder.build();
-        let user_dict = UserDict::new(string_table.clone());
+        let mut user_dict = UserDict::new(string_table.clone());
         user_dict.boost(&[syl![bpmf::C, bpmf::E, bpmf::TONE4]], "測");
         let mut editor = EditorBuilder::new()
             .string_table(string_table)
