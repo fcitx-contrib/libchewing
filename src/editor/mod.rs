@@ -123,12 +123,6 @@ impl Default for EditorOptions {
     }
 }
 
-/// An editor can react to KeyEvents and change its state.
-pub trait BasicEditor {
-    /// Handles a KeyEvent
-    fn process_keyevent(&mut self, evt: KeyboardEvent) -> EditorKeyBehavior;
-}
-
 /// The internal state of the editor.
 trait State: Any + Debug {
     /// Transits the state to next state with the key event.
@@ -1112,8 +1106,9 @@ fn collect_new_words(intervals: &[Interval], symbols: &[Symbol]) -> Vec<(Vec<Syl
     phrases
 }
 
-impl BasicEditor for Editor {
-    fn process_keyevent(&mut self, key_event: KeyboardEvent) -> EditorKeyBehavior {
+impl Editor {
+    /// Handles a KeyEvent
+    pub fn process_keyevent(&mut self, key_event: KeyboardEvent) -> EditorKeyBehavior {
         info!("process {}", key_event);
         // reset?
         self.shared.notice_buffer.clear();
@@ -2273,7 +2268,6 @@ impl_context_error!(pub NewEditorError);
 
 #[cfg(test)]
 mod tests {
-    use super::BasicEditor;
     use super::collect_new_words;
     use crate::dictionary::LookupStrategy;
     use crate::dictionary::StringTable;

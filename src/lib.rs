@@ -31,7 +31,7 @@
 //!
 //! ```rust,no_run
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
-//! use chewing::editor::{BasicEditor, Editor};
+//! use chewing::editor::Editor;
 //! use chewing::input::{keycode, keysym, KeyboardEvent};
 //! use chewing::input::keymap::{map_ascii, QWERTY_MAP};
 //!

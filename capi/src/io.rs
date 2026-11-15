@@ -14,7 +14,7 @@ use chewing::{
     conversion::{Interval, Symbol},
     dictionary::LookupStrategy,
     editor::{
-        BasicEditor, CharacterForm, ConversionEngineKind, Editor, EditorKeyBehavior, LanguageMode,
+        CharacterForm, ConversionEngineKind, Editor, EditorKeyBehavior, LanguageMode,
         UserPhraseAddDirection,
         zhuyin_layout::{
             DaiChien26, Et, Et26, GinYieh, Hsu, Ibm, KeyboardLayoutCompat, Pinyin, Standard,
