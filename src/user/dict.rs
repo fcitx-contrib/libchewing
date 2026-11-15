@@ -197,19 +197,6 @@ impl UserDict {
             .map(|e| (e.wid, e.boost))
             .collect()
     }
-    pub fn entries(&self) -> impl Iterator<Item = (SyllableVec, String)> + '_ {
-        let mut result = Vec::new();
-        for (syllables, entries) in self.records.iter() {
-            for entry in entries {
-                let word = self
-                    .string_table
-                    .get_text(entry.wid)
-                    .expect("Should have this word");
-                result.push((syllables.clone(), word));
-            }
-        }
-        result.into_iter()
-    }
     pub fn iter(&self) -> UserDictIter<'_> {
         UserDictIter {
             inner: self.records.iter(),

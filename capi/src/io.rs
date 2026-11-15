@@ -1279,9 +1279,19 @@ pub unsafe extern "C" fn chewing_userphrase_enumerate(ctx: *mut ChewingContext) 
     let ctx = as_mut_or_return!(ctx, ERROR);
     let _logger_guard = init_scoped_logging(ctx.logger_fn, ctx.logger_data);
 
-    ctx.userphrase_iter = Some(
-        (Box::new(ctx.editor.user_dict().entries()) as Box<dyn Iterator<Item = _>>).peekable(),
-    );
+    let mut result = Vec::new();
+    for (syllables, entries) in ctx.editor.user_dict().iter() {
+        for entry in entries {
+            let word = ctx
+                .editor
+                .user_dict()
+                .get_text(entry.wid)
+                .expect("Should have this word");
+            result.push((syllables.clone(), word));
+        }
+    }
+
+    ctx.userphrase_iter = Some(result.into_iter().peekable());
     OK
 }
 
