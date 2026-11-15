@@ -9,6 +9,7 @@ use chewing::{
     dictionary::{StringTable, Trie},
     lm::StaticDict,
 };
+use scoped_error::ErrorExt;
 
 use crate::flags;
 
@@ -33,12 +34,9 @@ pub(crate) fn run(args: flags::Dump) -> Result<()> {
 }
 
 fn open_string_table(static_words: Option<&PathBuf>) -> Option<StringTable> {
-    if let Ok(st) = StringTable::open_bin(static_words?) {
-        return Some(st);
-    } else if let Ok(st) = StringTable::open_txt(static_words?) {
-        return Some(st);
-    }
-    None
+    StringTable::open(static_words?)
+        .inspect_err(|e| eprintln!("Error: {}", e.report()))
+        .ok()
 }
 
 fn dump_trie_csv(mut sink: BufWriter<Box<dyn Write>>, dict: &Trie) -> Result<()> {

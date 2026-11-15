@@ -7,7 +7,7 @@ use std::{
     sync::{Arc, RwLock},
 };
 
-use scoped_error::{bail, expect_error, impl_context_error};
+use scoped_error::{Many, bail, expect_error, impl_context_error};
 
 use crate::{
     bare::{BareDecoder, BareEncoder},
@@ -71,15 +71,32 @@ impl StringTable {
             })),
         }
     }
-    /// Reads strings from a binary string table file and constructs a StringTable
-    pub fn open_bin<P: AsRef<Path>>(path: P) -> Result<StringTable, StringTableError> {
+    /// Reads strings from file. Automatically detect table in binary and text format.
+    pub fn open<P: AsRef<Path>>(path: P) -> Result<StringTable, StringTableError> {
         expect_error("Failed to open string table", || {
+            let try_bin = Self::open_bin(&path);
+            if let Ok(st) = try_bin {
+                return Ok(st);
+            };
+            let try_txt = Self::open_txt(&path);
+            if let Ok(st) = try_txt {
+                return Ok(st);
+            };
+            return Err(Many::new("No matching StringTable format")
+                .with_cause(try_bin.unwrap_err())
+                .with_cause(try_txt.unwrap_err())
+                .into());
+        })
+    }
+    /// Reads strings from a binary string table file and constructs a StringTable.
+    pub fn open_bin<P: AsRef<Path>>(path: P) -> Result<StringTable, StringTableError> {
+        expect_error("Failed to open binary string table", || {
             Ok(Self::from_reader(BufReader::new(File::open(path)?))?)
         })
     }
-    /// Reads strings from a txt file and constructs a StringTable
+    /// Reads strings from a txt file and constructs a StringTable.
     pub fn open_txt<P: AsRef<Path>>(path: P) -> Result<StringTable, StringTableError> {
-        expect_error("Failed to open string table", || {
+        expect_error("Failed to open text string table", || {
             let reader = BufReader::new(File::open(path)?);
             let mut builder = StringTableBuilder::new();
             for io in reader.lines() {
