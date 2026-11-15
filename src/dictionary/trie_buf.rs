@@ -15,12 +15,12 @@ pub(crate) const ROOT_ID: u32 = 0;
 ///
 /// Every node may carry an arbitrary number of values of type `T`, so one
 /// syllable sequence can be mapped to multiple entries.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct TrieBuf<T> {
     nodes: Vec<TrieNode<T>>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct TrieNode<T> {
     /// `None` only for the root node.
     pub(crate) syllable: Option<Syllable>,
@@ -232,7 +232,6 @@ impl<'a, T> Iterator for TrieIter<'a, T> {
                 }
             } else {
                 self.stack.pop();
-                // No-op for the root, whose node carries no syllable.
                 self.path.pop();
             }
         }

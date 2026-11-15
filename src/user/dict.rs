@@ -7,14 +7,14 @@ use std::{
     io::{BufRead, BufReader, Write},
     path::Path,
     str::FromStr,
-    sync::{Arc, RwLock},
+    sync::{Arc, RwLock, RwLockReadGuard},
 };
 
 use log::error;
 use scoped_error::{expect_error, impl_context_error};
 
 use crate::{
-    dictionary::{LookupStrategy, StringTable, TrieBuf},
+    dictionary::{LookupStrategy, StringTable, TrieBuf, trie_buf::ROOT_ID},
     model::WordId,
     zhuyin::{Syllable, SyllableVec},
 };
@@ -34,10 +34,10 @@ struct UserDictInner {
     records: TrieBuf<UserDictEntry>,
 }
 
-#[derive(Debug, Clone, Copy)]
-struct UserDictEntry {
-    wid: WordId,
-    boost: i8,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UserDictEntry {
+    pub wid: WordId,
+    pub boost: i8,
 }
 
 impl UserDict {
@@ -263,6 +263,63 @@ impl UserDict {
         }
         result.into_iter()
     }
+    pub fn iter(&self) -> UserDictIter<'_> {
+        let lock = self.inner.read().unwrap();
+        UserDictIter {
+            lock,
+            stack: vec![(ROOT_ID, 0)],
+            path: SyllableVec::new(),
+            pending: Some(ROOT_ID),
+        }
+    }
+}
+
+/// Depth-first iterator returned by [`UserDict::iter`].
+///
+/// Keys longer than [`SyllableVec::MAX_LEN`] cannot be represented and are
+/// skipped.
+#[derive(Debug)]
+pub struct UserDictIter<'a> {
+    lock: RwLockReadGuard<'a, UserDictInner>,
+    /// `(node id, index of the next child to visit)`
+    stack: Vec<(u32, usize)>,
+    path: SyllableVec,
+    /// Node whose values have not been yielded yet.
+    pending: Option<u32>,
+}
+
+// FIXME: unify this with TrieIter with a shared iterator helper.
+impl Iterator for UserDictIter<'_> {
+    type Item = (SyllableVec, Vec<UserDictEntry>);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            if let Some(id) = self.pending.take() {
+                let node = &self.lock.records.nodes()[id as usize];
+                if !node.data.is_empty() {
+                    return Some((self.path, node.data.clone()));
+                }
+            }
+
+            let (id, child_idx) = *self.stack.last()?;
+            let children = &self.lock.records.nodes()[id as usize].children;
+            if child_idx < children.len() {
+                let child = children[child_idx];
+                self.stack.last_mut().unwrap().1 += 1;
+                if let Ok(_) = self.path.push(
+                    self.lock.records.nodes()[child as usize]
+                        .syllable
+                        .expect("non-root nodes always have a syllable"),
+                ) {
+                    self.stack.push((child, 0));
+                    self.pending = Some(child);
+                }
+            } else {
+                self.stack.pop();
+                self.path.pop();
+            }
+        }
+    }
 }
 
 fn display_syllables(syllables: &[Syllable]) -> impl Display {
@@ -279,7 +336,9 @@ impl_context_error!(pub UserDictError);
 mod tests {
     use super::UserDict;
     use crate::dictionary::{LookupStrategy, StringTable};
+    use crate::model::WordId;
     use crate::syl;
+    use crate::user::dict::UserDictEntry;
     use crate::zhuyin::Bopomofo::*;
 
     #[test]
@@ -310,5 +369,65 @@ mod tests {
             dict.lookup(&[syl![C, E, TONE4]], LookupStrategy::FuzzyPartialPrefix),
             vec![],
         );
+    }
+
+    #[test]
+    fn iterator() {
+        let dict = UserDict::new(StringTable::new());
+
+        dict.insert(&[syl![C, E, TONE4]], "測");
+        dict.insert(&[syl![SH, TONE4]], "試");
+        dict.insert(&[syl![C, E, TONE4], syl![SH, TONE4]], "測試");
+        dict.insert(&[syl![C, E, TONE4], syl![SH, TONE4]], "策士");
+        dict.insert(&[syl![C, E, TONE4], syl![I, AN, TONE4]], "測驗");
+
+        let mut iter = dict.iter();
+        assert_eq!(
+            iter.next(),
+            Some((
+                "ㄕˋ".parse().unwrap(),
+                vec![UserDictEntry {
+                    wid: WordId(16777217),
+                    boost: 0
+                }]
+            ))
+        );
+        assert_eq!(
+            iter.next(),
+            Some((
+                "ㄘㄜˋ".parse().unwrap(),
+                vec![UserDictEntry {
+                    wid: WordId(16777216),
+                    boost: 0
+                }]
+            ))
+        );
+        assert_eq!(
+            iter.next(),
+            Some((
+                "ㄘㄜˋ ㄧㄢˋ".parse().unwrap(),
+                vec![UserDictEntry {
+                    wid: WordId(16777220),
+                    boost: 0
+                }]
+            ))
+        );
+        assert_eq!(
+            iter.next(),
+            Some((
+                "ㄘㄜˋ ㄕˋ".parse().unwrap(),
+                vec![
+                    UserDictEntry {
+                        wid: WordId(16777218),
+                        boost: 0
+                    },
+                    UserDictEntry {
+                        wid: WordId(16777219),
+                        boost: 0
+                    }
+                ]
+            ))
+        );
+        assert_eq!(iter.next(), None);
     }
 }
