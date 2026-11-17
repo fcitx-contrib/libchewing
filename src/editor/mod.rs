@@ -2278,6 +2278,7 @@ mod tests {
     use crate::lm::StaticDictBuilder;
     use crate::lm::StaticDictEntry;
     use crate::model::Span;
+    use crate::model::WordVariant;
     use crate::user::UserDict;
     use crate::{
         conversion::{Interval, Symbol},
@@ -2332,6 +2333,7 @@ mod tests {
             &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
             StaticDictEntry {
                 wid: string_table.get_wid("冊").unwrap(),
+                variant: WordVariant::Primary,
             },
         );
         let dict = dict_builder.build();
@@ -2370,12 +2372,14 @@ mod tests {
             &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
             StaticDictEntry {
                 wid: string_table.get_wid("冊").unwrap(),
+                variant: WordVariant::Primary,
             },
         );
         dict_builder.insert(
             &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
             StaticDictEntry {
                 wid: string_table.get_wid("測").unwrap(),
+                variant: WordVariant::Primary,
             },
         );
         let dict = dict_builder.build();
@@ -2430,12 +2434,14 @@ mod tests {
             &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
             StaticDictEntry {
                 wid: string_table.get_wid("冊").unwrap(),
+                variant: WordVariant::Primary,
             },
         );
         dict_builder.insert(
             &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
             StaticDictEntry {
                 wid: string_table.get_wid("測").unwrap(),
+                variant: WordVariant::Primary,
             },
         );
         let dict = dict_builder.build();
@@ -2490,6 +2496,7 @@ mod tests {
             &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
             StaticDictEntry {
                 wid: string_table.get_wid("冊").unwrap(),
+                variant: WordVariant::Primary,
             },
         );
         let dict = dict_builder.build();
@@ -2537,6 +2544,7 @@ mod tests {
             &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
             StaticDictEntry {
                 wid: string_table.get_wid("冊").unwrap(),
+                variant: WordVariant::Primary,
             },
         );
         let dict = dict_builder.build();
@@ -2613,6 +2621,7 @@ mod tests {
             &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
             StaticDictEntry {
                 wid: string_table.get_wid("冊").unwrap(),
+                variant: WordVariant::Primary,
             },
         );
         let dict = dict_builder.build();
@@ -2912,6 +2921,7 @@ mod tests {
             &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
             StaticDictEntry {
                 wid: string_table.get_wid(IVS_CE).unwrap(),
+                variant: WordVariant::Primary,
             },
         );
         let dict = dict_builder.build();
@@ -2942,6 +2952,7 @@ mod tests {
             &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
             StaticDictEntry {
                 wid: string_table.get_wid(IVS_CE).unwrap(),
+                variant: WordVariant::Primary,
             },
         );
         let dict = dict_builder.build();
@@ -2982,6 +2993,7 @@ mod tests {
             &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
             StaticDictEntry {
                 wid: string_table.get_wid("冊").unwrap(),
+                variant: WordVariant::Primary,
             },
         );
         let dict = dict_builder.build();
@@ -3031,6 +3043,7 @@ mod tests {
             &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
             StaticDictEntry {
                 wid: string_table.get_wid("冊").unwrap(),
+                variant: WordVariant::Primary,
             },
         );
         let dict = dict_builder.build();

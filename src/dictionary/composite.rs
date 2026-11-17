@@ -3,7 +3,7 @@ use std::time::Instant;
 use crate::{
     dictionary::LookupStrategy,
     lm::StaticDict,
-    model::{Candidate, Span, WordId},
+    model::{Candidate, Span, WordId, WordVariant},
     user::{HistoryDict, SessionHistoryDict, UserDict},
     zhuyin::Syllable,
 };
@@ -53,12 +53,21 @@ impl CompositeDict {
     }
 
     pub fn lookup(&self, syllables: &[Syllable], strategy: LookupStrategy) -> Vec<CompositeWord> {
+        const SECONDARY_BOOST: i8 = -1;
+        const UNCOMMON_BOOST: i8 = UserDict::MIN + 1;
         // base value
         let mut res: Vec<_> = self
             .static_dict
             .lookup(syllables, strategy)
             .into_iter()
-            .map(|ent| (ent.wid, f64::NEG_INFINITY, None))
+            .map(|ent| {
+                let boost = match ent.variant {
+                    WordVariant::Primary => None,
+                    WordVariant::Secondary => Some(SECONDARY_BOOST),
+                    WordVariant::Uncommon => Some(UNCOMMON_BOOST),
+                };
+                (ent.wid, f64::NEG_INFINITY, boost)
+            })
             .collect();
         // rare boost
         for ent in self.rare_dict.lookup(syllables, strategy) {

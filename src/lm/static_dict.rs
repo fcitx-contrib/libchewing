@@ -142,7 +142,7 @@ impl Iterator for WordsIter<'_> {
                 self.reader.skip_data().ok()?;
             }
         }
-        Some(StaticDictEntry { wid })
+        Some(StaticDictEntry { wid, variant })
     }
 }
 
@@ -265,6 +265,7 @@ impl StaticDict {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StaticDictEntry {
     pub wid: WordId,
+    pub variant: WordVariant,
 }
 
 /// Depth-first iterator returned by [`StaticDict::iter`].
@@ -420,6 +421,7 @@ impl_context_error!(pub StaticDictError);
 mod test {
     use crate::dictionary::LookupStrategy;
     use crate::model::WordId;
+    use crate::model::WordVariant;
     use crate::syl;
     use crate::zhuyin::Bopomofo;
 
@@ -434,25 +436,37 @@ mod test {
 
         builder.insert(
             &[syl![Bopomofo::C, Bopomofo::E, Bopomofo::TONE4]],
-            StaticDictEntry { wid: WordId(1) },
+            StaticDictEntry {
+                wid: WordId(1),
+                variant: WordVariant::Primary,
+            },
         );
         builder.insert(
             &[syl![Bopomofo::SH, Bopomofo::TONE4]],
-            StaticDictEntry { wid: WordId(2) },
+            StaticDictEntry {
+                wid: WordId(2),
+                variant: WordVariant::Primary,
+            },
         );
         builder.insert(
             &[
                 syl![Bopomofo::C, Bopomofo::E, Bopomofo::TONE4],
                 syl![Bopomofo::SH, Bopomofo::TONE4],
             ],
-            StaticDictEntry { wid: WordId(3) },
+            StaticDictEntry {
+                wid: WordId(3),
+                variant: WordVariant::Primary,
+            },
         );
         builder.insert(
             &[
                 syl![Bopomofo::C, Bopomofo::E, Bopomofo::TONE4],
                 syl![Bopomofo::I, Bopomofo::AN, Bopomofo::TONE4],
             ],
-            StaticDictEntry { wid: WordId(4) },
+            StaticDictEntry {
+                wid: WordId(4),
+                variant: WordVariant::Primary,
+            },
         );
 
         builder.to_writer(&mut buf).unwrap();
@@ -503,7 +517,13 @@ mod test {
         ];
 
         for (syllables, wid) in &entries {
-            builder.insert(syllables, StaticDictEntry { wid: *wid });
+            builder.insert(
+                syllables,
+                StaticDictEntry {
+                    wid: *wid,
+                    variant: WordVariant::Primary,
+                },
+            );
         }
 
         builder.to_writer(&mut buf).unwrap();
@@ -515,14 +535,20 @@ mod test {
                 &[syl![Bopomofo::C, Bopomofo::E, Bopomofo::TONE4]],
                 LookupStrategy::Standard
             ),
-            vec![StaticDictEntry { wid: WordId(1) }],
+            vec![StaticDictEntry {
+                wid: WordId(1),
+                variant: WordVariant::Primary
+            }],
         );
         assert_eq!(
             dict.lookup(
                 &[syl![Bopomofo::SH, Bopomofo::TONE4]],
                 LookupStrategy::Standard
             ),
-            vec![StaticDictEntry { wid: WordId(2) }],
+            vec![StaticDictEntry {
+                wid: WordId(2),
+                variant: WordVariant::Primary
+            }],
         );
         assert_eq!(
             dict.lookup(
@@ -532,7 +558,10 @@ mod test {
                 ],
                 LookupStrategy::Standard
             ),
-            vec![StaticDictEntry { wid: WordId(3) }],
+            vec![StaticDictEntry {
+                wid: WordId(3),
+                variant: WordVariant::Primary
+            }],
         );
         assert_eq!(
             dict.lookup(
@@ -543,8 +572,14 @@ mod test {
                 LookupStrategy::Standard
             ),
             vec![
-                StaticDictEntry { wid: WordId(4) },
-                StaticDictEntry { wid: WordId(5) }
+                StaticDictEntry {
+                    wid: WordId(4),
+                    variant: WordVariant::Primary
+                },
+                StaticDictEntry {
+                    wid: WordId(5),
+                    variant: WordVariant::Primary
+                }
             ],
         );
     }
@@ -555,49 +590,79 @@ mod test {
 
         builder.insert(
             &[syl![Bopomofo::C, Bopomofo::E, Bopomofo::TONE4]],
-            StaticDictEntry { wid: WordId(1) },
+            StaticDictEntry {
+                wid: WordId(1),
+                variant: WordVariant::Primary,
+            },
         );
         builder.insert(
             &[syl![Bopomofo::SH, Bopomofo::TONE4]],
-            StaticDictEntry { wid: WordId(2) },
+            StaticDictEntry {
+                wid: WordId(2),
+                variant: WordVariant::Primary,
+            },
         );
         builder.insert(
             &[
                 syl![Bopomofo::C, Bopomofo::E, Bopomofo::TONE4],
                 syl![Bopomofo::SH, Bopomofo::TONE4],
             ],
-            StaticDictEntry { wid: WordId(3) },
+            StaticDictEntry {
+                wid: WordId(3),
+                variant: WordVariant::Primary,
+            },
         );
         builder.insert(
             &[
                 syl![Bopomofo::C, Bopomofo::E, Bopomofo::TONE4],
                 syl![Bopomofo::I, Bopomofo::AN, Bopomofo::TONE4],
             ],
-            StaticDictEntry { wid: WordId(4) },
+            StaticDictEntry {
+                wid: WordId(4),
+                variant: WordVariant::Primary,
+            },
         );
 
         let dict = builder.build();
         let mut iter = dict.iter();
         assert_eq!(
             iter.next(),
-            Some(("ㄕˋ".parse().unwrap(), StaticDictEntry { wid: WordId(2) }))
+            Some((
+                "ㄕˋ".parse().unwrap(),
+                StaticDictEntry {
+                    wid: WordId(2),
+                    variant: WordVariant::Primary
+                }
+            ))
         );
         assert_eq!(
             iter.next(),
-            Some(("ㄘㄜˋ".parse().unwrap(), StaticDictEntry { wid: WordId(1) }))
+            Some((
+                "ㄘㄜˋ".parse().unwrap(),
+                StaticDictEntry {
+                    wid: WordId(1),
+                    variant: WordVariant::Primary
+                }
+            ))
         );
         assert_eq!(
             iter.next(),
             Some((
                 "ㄘㄜˋ ㄧㄢˋ".parse().unwrap(),
-                StaticDictEntry { wid: WordId(4) }
+                StaticDictEntry {
+                    wid: WordId(4),
+                    variant: WordVariant::Primary
+                }
             ))
         );
         assert_eq!(
             iter.next(),
             Some((
                 "ㄘㄜˋ ㄕˋ".parse().unwrap(),
-                StaticDictEntry { wid: WordId(3) }
+                StaticDictEntry {
+                    wid: WordId(3),
+                    variant: WordVariant::Primary
+                }
             ))
         );
         assert_eq!(iter.next(), None);

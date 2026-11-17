@@ -9,7 +9,7 @@ use anyhow::{Context, Result};
 use chewing::{
     dictionary::{StringTable, StringTableBuilder},
     lm::{StaticDictBuilder, StaticDictEntry},
-    model::WordId,
+    model::{WordId, WordVariant},
     zhuyin::Syllable,
 };
 
@@ -41,7 +41,13 @@ pub(crate) fn create_index_dict(src: &Path, words: &Path, dict_out: &Path) -> Re
         }
 
         if let Some(wid) = string_table.get_wid(word) {
-            builder.insert(&syllables, StaticDictEntry { wid: WordId(*wid) });
+            builder.insert(
+                &syllables,
+                StaticDictEntry {
+                    wid: WordId(*wid),
+                    variant: WordVariant::Primary,
+                },
+            );
         }
     }
 
