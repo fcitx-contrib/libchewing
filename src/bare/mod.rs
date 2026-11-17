@@ -9,6 +9,7 @@ use std::{
 
 use scoped_error::impl_context_error;
 
+pub(crate) mod ext;
 pub(crate) mod primitives;
 
 pub(crate) struct BareDecoder<R> {

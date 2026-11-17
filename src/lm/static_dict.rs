@@ -9,6 +9,7 @@ use std::{
     sync::Arc,
 };
 
+use log::error;
 use scoped_error::{bail, expect_error, impl_context_error};
 
 use crate::{
@@ -17,7 +18,7 @@ use crate::{
         LookupStrategy, TrieBuf,
         trie_buf::{ROOT_ID, syllable_matches},
     },
-    model::WordId,
+    model::{WordId, WordVariant},
     zhuyin::{Syllable, SyllableVec},
 };
 
@@ -108,7 +109,7 @@ impl WordsIter<'_> {
 }
 
 impl Iterator for WordsIter<'_> {
-    type Item = WordId;
+    type Item = StaticDictEntry;
 
     #[inline(always)]
     fn next(&mut self) -> Option<Self::Item> {
@@ -116,7 +117,32 @@ impl Iterator for WordsIter<'_> {
         bytes[0] = self.reader.read_u8().ok()?;
         bytes[1] = self.reader.read_u8().ok()?;
         bytes[2] = self.reader.read_u8().ok()?;
-        Some(WordId(u32::from_le_bytes(bytes)))
+        let wid = WordId(u32::from_le_bytes(bytes));
+        let attr_len = self.reader.read_uint().ok()?;
+        let mut variant = WordVariant::Primary;
+        for _ in 0..attr_len {
+            let tag = self.reader.read_i8().ok()?;
+            if tag == 0 {
+                let data_len = self.reader.read_uint().ok()?;
+                debug_assert!(data_len == 1);
+                let v = self.reader.read_u8().ok()?;
+                variant = match v {
+                    0 => WordVariant::Primary,
+                    1 => WordVariant::Secondary,
+                    2 => WordVariant::Uncommon,
+                    _ => {
+                        error!("Unknown word variant: {v}");
+                        variant
+                    }
+                }
+            } else if tag > 0 {
+                self.reader.skip_data().ok()?;
+            } else {
+                error!("Unknown critical attribute: {tag}");
+                self.reader.skip_data().ok()?;
+            }
+        }
+        Some(StaticDictEntry { wid })
     }
 }
 
@@ -155,7 +181,10 @@ impl StaticDict {
             let num_extensions = decoder.read_uint()?;
             // Ignore all unknown extensions
             for _ in 0..num_extensions {
-                let _tag = decoder.read_u32()?;
+                let tag = decoder.read_tag()?;
+                if tag.is_critical() {
+                    error!("Unknown critical extension tag {tag}");
+                }
                 let _data = decoder.skip_data()?;
             }
             let index = decoder.read_data()?.into_boxed_slice();
@@ -166,7 +195,7 @@ impl StaticDict {
         })
     }
 
-    pub fn lookup(&self, syllables: &[Syllable], strategy: LookupStrategy) -> Vec<WordId> {
+    pub fn lookup(&self, syllables: &[Syllable], strategy: LookupStrategy) -> Vec<StaticDictEntry> {
         let dict = self.inner.index.as_ref();
         let data = self.inner.words.as_ref();
 
@@ -233,7 +262,7 @@ impl StaticDict {
 }
 
 /// Dictionary entry in the [`StaticDict`].
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StaticDictEntry {
     pub wid: WordId,
 }
@@ -260,9 +289,9 @@ impl Iterator for StaticDictIter<'_> {
     fn next(&mut self) -> Option<Self::Item> {
         loop {
             if let Some(mut iter) = self.pending.take() {
-                if let Some(wid) = iter.next() {
+                if let Some(ent) = iter.next() {
                     self.pending = Some(iter);
-                    return Some((self.path, StaticDictEntry { wid }));
+                    return Some((self.path, ent));
                 }
             }
 
@@ -293,18 +322,18 @@ impl Iterator for StaticDictIter<'_> {
     }
 }
 
-/// Builds a [`StaticDict`] from syllable sequences mapped to [`WordId`]s.
-pub type StaticDictBuilder = TrieBuf<WordId>;
+/// Builds a [`StaticDict`] from syllable sequences mapped to [`StaticDictEntry`]s.
+pub type StaticDictBuilder = TrieBuf<StaticDictEntry>;
 
 /// A slot in the breadth-first serialization queue.
 enum WriteSlot<'a> {
     /// A trie node that still needs to be written.
     Node(u32),
     /// The data owned by a node.
-    Data(&'a [WordId]),
+    Data(&'a [StaticDictEntry]),
 }
 
-impl TrieBuf<WordId> {
+impl TrieBuf<StaticDictEntry> {
     pub fn to_writer<W>(&self, writer: W) -> Result<(), StaticDictError>
     where
         W: Write,
@@ -326,8 +355,10 @@ impl TrieBuf<WordId> {
                 match slot {
                     WriteSlot::Data(words) => {
                         let data_begin = data_encoder.len() as u32;
-                        for wid in words {
-                            data_encoder.write_data_exact(&wid.0.to_le_bytes()[..3])?;
+                        for ent in words {
+                            data_encoder.write_data_exact(&ent.wid.0.to_le_bytes()[..3])?;
+                            // zero attributes
+                            data_encoder.write_uint(0)?;
                         }
                         let data_len = data_encoder.len() as u32 - data_begin;
                         index_encoder.write_u32(data_begin)?;
@@ -403,22 +434,25 @@ mod test {
 
         builder.insert(
             &[syl![Bopomofo::C, Bopomofo::E, Bopomofo::TONE4]],
-            WordId(1),
+            StaticDictEntry { wid: WordId(1) },
         );
-        builder.insert(&[syl![Bopomofo::SH, Bopomofo::TONE4]], WordId(2));
+        builder.insert(
+            &[syl![Bopomofo::SH, Bopomofo::TONE4]],
+            StaticDictEntry { wid: WordId(2) },
+        );
         builder.insert(
             &[
                 syl![Bopomofo::C, Bopomofo::E, Bopomofo::TONE4],
                 syl![Bopomofo::SH, Bopomofo::TONE4],
             ],
-            WordId(3),
+            StaticDictEntry { wid: WordId(3) },
         );
         builder.insert(
             &[
                 syl![Bopomofo::C, Bopomofo::E, Bopomofo::TONE4],
                 syl![Bopomofo::I, Bopomofo::AN, Bopomofo::TONE4],
             ],
-            WordId(4),
+            StaticDictEntry { wid: WordId(4) },
         );
 
         builder.to_writer(&mut buf).unwrap();
@@ -426,9 +460,9 @@ mod test {
         assert_eq!(
             &[
                 67, 72, 83, 68, 0, 0, 72, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 1, 0, 4, 34, 4, 0, 0,
-                0, 3, 0, 28, 40, 0, 0, 0, 0, 3, 0, 0, 0, 3, 0, 0, 0, 3, 0, 0, 0, 7, 0, 0, 0, 1, 0,
-                204, 0, 8, 0, 0, 0, 1, 0, 4, 34, 6, 0, 0, 0, 3, 0, 0, 0, 9, 0, 0, 0, 3, 0, 0, 0,
-                12, 2, 0, 0, 1, 0, 0, 4, 0, 0, 3, 0, 0
+                0, 3, 0, 28, 40, 0, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 7, 0, 0, 0, 1, 0,
+                204, 0, 8, 0, 0, 0, 1, 0, 4, 34, 8, 0, 0, 0, 4, 0, 0, 0, 12, 0, 0, 0, 4, 0, 0, 0,
+                16, 2, 0, 0, 0, 1, 0, 0, 0, 4, 0, 0, 0, 3, 0, 0, 0
             ],
             buf.as_slice()
         );
@@ -469,7 +503,7 @@ mod test {
         ];
 
         for (syllables, wid) in &entries {
-            builder.insert(syllables, *wid);
+            builder.insert(syllables, StaticDictEntry { wid: *wid });
         }
 
         builder.to_writer(&mut buf).unwrap();
@@ -481,14 +515,14 @@ mod test {
                 &[syl![Bopomofo::C, Bopomofo::E, Bopomofo::TONE4]],
                 LookupStrategy::Standard
             ),
-            vec![WordId(1)],
+            vec![StaticDictEntry { wid: WordId(1) }],
         );
         assert_eq!(
             dict.lookup(
                 &[syl![Bopomofo::SH, Bopomofo::TONE4]],
                 LookupStrategy::Standard
             ),
-            vec![WordId(2)],
+            vec![StaticDictEntry { wid: WordId(2) }],
         );
         assert_eq!(
             dict.lookup(
@@ -498,7 +532,7 @@ mod test {
                 ],
                 LookupStrategy::Standard
             ),
-            vec![WordId(3)],
+            vec![StaticDictEntry { wid: WordId(3) }],
         );
         assert_eq!(
             dict.lookup(
@@ -508,7 +542,10 @@ mod test {
                 ],
                 LookupStrategy::Standard
             ),
-            vec![WordId(4), WordId(5)],
+            vec![
+                StaticDictEntry { wid: WordId(4) },
+                StaticDictEntry { wid: WordId(5) }
+            ],
         );
     }
 
@@ -518,22 +555,25 @@ mod test {
 
         builder.insert(
             &[syl![Bopomofo::C, Bopomofo::E, Bopomofo::TONE4]],
-            WordId(1),
+            StaticDictEntry { wid: WordId(1) },
         );
-        builder.insert(&[syl![Bopomofo::SH, Bopomofo::TONE4]], WordId(2));
+        builder.insert(
+            &[syl![Bopomofo::SH, Bopomofo::TONE4]],
+            StaticDictEntry { wid: WordId(2) },
+        );
         builder.insert(
             &[
                 syl![Bopomofo::C, Bopomofo::E, Bopomofo::TONE4],
                 syl![Bopomofo::SH, Bopomofo::TONE4],
             ],
-            WordId(3),
+            StaticDictEntry { wid: WordId(3) },
         );
         builder.insert(
             &[
                 syl![Bopomofo::C, Bopomofo::E, Bopomofo::TONE4],
                 syl![Bopomofo::I, Bopomofo::AN, Bopomofo::TONE4],
             ],
-            WordId(4),
+            StaticDictEntry { wid: WordId(4) },
         );
 
         let dict = builder.build();

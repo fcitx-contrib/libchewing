@@ -7,6 +7,7 @@ use std::{
     sync::{Arc, RwLock},
 };
 
+use log::error;
 use scoped_error::{Many, bail, expect_error, impl_context_error};
 
 use crate::{
@@ -132,7 +133,10 @@ impl StringTable {
             let num_extensions = decoder.read_uint()?;
             // Ignore unknown extensions
             for _ in 0..num_extensions {
-                let _tag = decoder.read_u32()?;
+                let tag = decoder.read_tag()?;
+                if tag.is_critical() {
+                    error!("Unknown critical extension tag {tag}");
+                }
                 let _data = decoder.skip_data()?;
             }
             let chd = Chd {

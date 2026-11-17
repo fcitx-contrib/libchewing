@@ -56,6 +56,17 @@ impl WordId {
     }
 }
 
+/// Classify the word
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WordVariant {
+    /// Is a primary usage
+    Primary,
+    /// Is a secondary usage
+    Secondary,
+    /// Is uncommon
+    Uncommon,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Span {
     pub start: u8,

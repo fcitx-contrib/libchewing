@@ -30,6 +30,13 @@ impl<R: Read> BareDecoder<R> {
             unreachable!()
         })
     }
+    pub(crate) fn read_i8(&mut self) -> Result<i8, BareError> {
+        expect_error("Failed to decode i8 from buffer", || {
+            let mut buf = [0u8; 1];
+            self.reader.read_exact(&mut buf)?;
+            Ok(i8::from_le_bytes(buf))
+        })
+    }
     pub(crate) fn read_u8(&mut self) -> Result<u8, BareError> {
         expect_error("Failed to decode u8 from buffer", || {
             let mut buf = [0u8; 1];
@@ -119,8 +126,12 @@ impl<W: Write> BareEncoder<W> {
             Ok(())
         })
     }
-    // will use this for unigram
-    #[allow(unused)]
+    pub(crate) fn write_i8(&mut self, value: i8) -> Result<(), BareError> {
+        expect_error("Failed to encode i8", || {
+            self.writer.write_all(&value.to_le_bytes())?;
+            Ok(())
+        })
+    }
     pub(crate) fn write_u8(&mut self, value: u8) -> Result<(), BareError> {
         expect_error("Failed to encode u8", || {
             self.writer.write_byte(value)?;

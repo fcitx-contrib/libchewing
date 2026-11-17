@@ -58,15 +58,15 @@ impl CompositeDict {
             .static_dict
             .lookup(syllables, strategy)
             .into_iter()
-            .map(|wid| (wid, f64::NEG_INFINITY, None))
+            .map(|ent| (ent.wid, f64::NEG_INFINITY, None))
             .collect();
         // rare boost
-        for wid in self.rare_dict.lookup(syllables, strategy) {
+        for ent in self.rare_dict.lookup(syllables, strategy) {
             const RARE_BOOST: i8 = UserDict::MIN + 1;
-            if let Some(pos) = res.iter().position(|cand| cand.0 == wid) {
+            if let Some(pos) = res.iter().position(|cand| cand.0 == ent.wid) {
                 res[pos].2 = Some(RARE_BOOST);
             } else {
-                res.push((wid, f64::NEG_INFINITY, Some(RARE_BOOST)));
+                res.push((ent.wid, f64::NEG_INFINITY, Some(RARE_BOOST)));
             }
         }
         // history boost

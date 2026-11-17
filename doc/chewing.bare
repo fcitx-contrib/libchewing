@@ -1,5 +1,7 @@
 type Extension struct {
-    tag: u32
+    # Tag should follow the PNG chunk naming conventions
+    # https://www.libpng.org/pub/png/spec/1.2/PNG-Structure.html#Chunk-naming-conventions
+    tag: data[4]
     payload: data
 }
 
@@ -65,6 +67,18 @@ type StaticDictIndexLeafNode struct {
     data_start: u32
     data_len: u16
     reserved: u16
+}
+
+type StaticDictEntry struct {
+    wid: u32
+    attributes: list<StaticDictEntryAttribute>
+}
+
+# tag >= 0: ignorable
+# tag < 0: not-ignorable
+type StaticDictEntryAttribute {
+    tag: i8
+    value: data
 }
 
 # static_lm.bin

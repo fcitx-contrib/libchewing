@@ -2276,6 +2276,7 @@ mod tests {
     use crate::editor::collect_words;
     use crate::editor::{EditorBuilder, LanguageMode};
     use crate::lm::StaticDictBuilder;
+    use crate::lm::StaticDictEntry;
     use crate::model::Span;
     use crate::user::UserDict;
     use crate::{
@@ -2329,7 +2330,9 @@ mod tests {
         let mut dict_builder = StaticDictBuilder::new();
         dict_builder.insert(
             &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
-            string_table.get_wid("冊").unwrap(),
+            StaticDictEntry {
+                wid: string_table.get_wid("冊").unwrap(),
+            },
         );
         let dict = dict_builder.build();
         let mut editor = EditorBuilder::new()
@@ -2365,11 +2368,15 @@ mod tests {
         let mut dict_builder = StaticDictBuilder::new();
         dict_builder.insert(
             &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
-            string_table.get_wid("冊").unwrap(),
+            StaticDictEntry {
+                wid: string_table.get_wid("冊").unwrap(),
+            },
         );
         dict_builder.insert(
             &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
-            string_table.get_wid("測").unwrap(),
+            StaticDictEntry {
+                wid: string_table.get_wid("測").unwrap(),
+            },
         );
         let dict = dict_builder.build();
         let mut user_dict = UserDict::new(string_table.clone());
@@ -2421,11 +2428,15 @@ mod tests {
         let mut dict_builder = StaticDictBuilder::new();
         dict_builder.insert(
             &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
-            string_table.get_wid("冊").unwrap(),
+            StaticDictEntry {
+                wid: string_table.get_wid("冊").unwrap(),
+            },
         );
         dict_builder.insert(
             &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
-            string_table.get_wid("測").unwrap(),
+            StaticDictEntry {
+                wid: string_table.get_wid("測").unwrap(),
+            },
         );
         let dict = dict_builder.build();
         let mut user_dict = UserDict::new(string_table.clone());
@@ -2477,7 +2488,9 @@ mod tests {
         let mut dict_builder = StaticDictBuilder::new();
         dict_builder.insert(
             &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
-            string_table.get_wid("冊").unwrap(),
+            StaticDictEntry {
+                wid: string_table.get_wid("冊").unwrap(),
+            },
         );
         let dict = dict_builder.build();
         let mut editor = EditorBuilder::new()
@@ -2522,7 +2535,9 @@ mod tests {
         let mut dict_builder = StaticDictBuilder::new();
         dict_builder.insert(
             &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
-            string_table.get_wid("冊").unwrap(),
+            StaticDictEntry {
+                wid: string_table.get_wid("冊").unwrap(),
+            },
         );
         let dict = dict_builder.build();
         let mut editor = EditorBuilder::new()
@@ -2596,7 +2611,9 @@ mod tests {
         let mut dict_builder = StaticDictBuilder::new();
         dict_builder.insert(
             &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
-            string_table.get_wid("冊").unwrap(),
+            StaticDictEntry {
+                wid: string_table.get_wid("冊").unwrap(),
+            },
         );
         let dict = dict_builder.build();
         let mut editor = EditorBuilder::new()
@@ -2893,7 +2910,9 @@ mod tests {
         let mut dict_builder = StaticDictBuilder::new();
         dict_builder.insert(
             &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
-            string_table.get_wid(IVS_CE).unwrap(),
+            StaticDictEntry {
+                wid: string_table.get_wid(IVS_CE).unwrap(),
+            },
         );
         let dict = dict_builder.build();
         let mut editor = EditorBuilder::new()
@@ -2921,7 +2940,9 @@ mod tests {
         let mut dict_builder = StaticDictBuilder::new();
         dict_builder.insert(
             &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
-            string_table.get_wid(IVS_CE).unwrap(),
+            StaticDictEntry {
+                wid: string_table.get_wid(IVS_CE).unwrap(),
+            },
         );
         let dict = dict_builder.build();
         let mut editor = EditorBuilder::new()
@@ -2959,7 +2980,9 @@ mod tests {
         let mut dict_builder = StaticDictBuilder::new();
         dict_builder.insert(
             &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
-            string_table.get_wid("冊").unwrap(),
+            StaticDictEntry {
+                wid: string_table.get_wid("冊").unwrap(),
+            },
         );
         let dict = dict_builder.build();
         let mut editor = EditorBuilder::new()
@@ -3006,7 +3029,9 @@ mod tests {
         let mut dict_builder = StaticDictBuilder::new();
         dict_builder.insert(
             &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
-            string_table.get_wid("冊").unwrap(),
+            StaticDictEntry {
+                wid: string_table.get_wid("冊").unwrap(),
+            },
         );
         let dict = dict_builder.build();
         let mut editor = EditorBuilder::new()

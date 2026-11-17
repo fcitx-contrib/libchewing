@@ -9,6 +9,7 @@ use std::{
     path::Path,
 };
 
+use log::error;
 use scoped_error::{bail, expect_error, impl_context_error};
 
 use crate::{
@@ -112,7 +113,10 @@ impl HistoryDict {
             let num_extensions = decoder.read_uint()?;
             // Ignore all unknown extensions
             for _ in 0..num_extensions {
-                let _tag = decoder.read_u32()?;
+                let tag = decoder.read_tag()?;
+                if tag.is_critical() {
+                    error!("Unknown critical extension tag {tag}");
+                }
                 let _data = decoder.skip_data()?;
             }
 
