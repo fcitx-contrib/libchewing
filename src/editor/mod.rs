@@ -206,9 +206,6 @@ impl Editor {
             let static_dict_path = sp
                 .find_file("static_dict.bin")
                 .ok_or("Failed to find static_dict.bin file")?;
-            let rare_dict_path = sp
-                .find_file("rare_dict.bin")
-                .ok_or("Failed to find rare_dict.bin file")?;
             let static_words_path = sp
                 .find_file("static_words.bin")
                 .ok_or("Failed to find static_words.bin file")?;
@@ -217,7 +214,6 @@ impl Editor {
                 .ok_or("Failed to find static_lm.bin file")?;
 
             let static_dict = StaticDict::open(&static_dict_path)?;
-            let rare_dict = StaticDict::open(&rare_dict_path)?;
             let string_table = StringTable::open_bin(&static_words_path)?;
 
             let lm = StaticLm::from_reader(
@@ -285,7 +281,7 @@ impl Editor {
             let session_dict = SessionHistoryDict::new(string_table.clone());
 
             let composite_dict =
-                CompositeDict::new(static_dict, rare_dict, hist_dict, session_dict, user_dict);
+                CompositeDict::new(static_dict, hist_dict, session_dict, user_dict);
 
             let word_lattice_builder = LatticeBuilder {
                 strategy: LookupStrategy::Standard,
@@ -2154,7 +2150,6 @@ impl State for Highlighting {
 pub struct EditorBuilder {
     string_table: StringTable,
     static_dict: StaticDict,
-    rare_dict: StaticDict,
     user_dict: UserDict,
     history_dict: HistoryDict,
     lm: StaticLm,
@@ -2172,7 +2167,6 @@ impl EditorBuilder {
         Self {
             string_table,
             static_dict: StaticDict::new(),
-            rare_dict: StaticDict::new(),
             user_dict,
             history_dict,
             lm: StaticLm::new(),
@@ -2189,11 +2183,6 @@ impl EditorBuilder {
 
     pub fn static_dict(mut self, d: StaticDict) -> Self {
         self.static_dict = d;
-        self
-    }
-
-    pub fn rare_dict(mut self, d: StaticDict) -> Self {
-        self.rare_dict = d;
         self
     }
 
@@ -2227,7 +2216,6 @@ impl EditorBuilder {
 
         let dict = CompositeDict::new(
             self.static_dict.clone(),
-            self.rare_dict.clone(),
             self.history_dict,
             session_dict,
             self.user_dict,

@@ -1,45 +1,24 @@
 use std::{
     collections::HashMap,
-    fs::File,
-    io::{BufRead, BufReader, stdin},
-    path::Path,
+    io::{BufRead, stdin},
+    path::PathBuf,
 };
 
 use anyhow::Result;
 
-pub(crate) fn prepare(tsi_csv: &Path, rare_csv: &Path) -> Result<()> {
-    let mut rare_map = HashMap::new();
+use crate::dict::LexiconReader;
+
+pub(crate) fn prepare(paths: &[PathBuf]) -> Result<()> {
     let mut bopomofo_map = HashMap::new();
 
-    let rare = BufReader::new(File::open(rare_csv)?);
-    for io in rare.lines() {
-        let line = io?;
-        if line.starts_with('#') {
-            continue;
-        }
-        if let Some((word, bopomofo)) = line.split_once(',') {
-            rare_map
-                .entry(word.trim().to_owned())
-                .and_modify(|e: &mut Vec<_>| e.push(bopomofo.trim().to_owned()))
-                .or_insert(vec![bopomofo.trim().to_owned()]);
-        }
-    }
+    let reader = LexiconReader::new(paths);
+    let entries = reader.entries().collect::<Vec<_>>();
 
-    let tsi = BufReader::new(File::open(tsi_csv)?);
-    for io in tsi.lines() {
-        let line = io?;
-        if line.starts_with('#') {
-            continue;
-        }
-        if let Some((word, bopomofo)) = line.split_once(',') {
-            if let Some(es) = rare_map.get(word.trim())
-                && es.iter().any(|s| s == bopomofo.trim())
-            {
-                continue;
-            }
-            bopomofo_map
-                .entry(word.trim().to_owned())
-                .or_insert(bopomofo.trim().to_owned());
+    for entry in entries {
+        let word = entry.0;
+        let bopomofo = entry.1;
+        if entry.2.is_none() || entry.2.is_some_and(|v| v == "primary") {
+            bopomofo_map.entry(word).or_insert(bopomofo);
         }
     }
 

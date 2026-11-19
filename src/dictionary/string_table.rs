@@ -236,8 +236,11 @@ impl StringTableBuilder {
         T: Write,
     {
         expect_error("Failed to serialize StaticDict", || {
-            let chd = Chd::build(&self.words, 4);
             let mut words = self.words.clone();
+            words.sort_unstable();
+            words.dedup();
+
+            let chd = Chd::build(&words, 4);
             words.sort_by_key(|s| chd.lookup(s));
 
             let mut encoder = BareEncoder::new(writer);

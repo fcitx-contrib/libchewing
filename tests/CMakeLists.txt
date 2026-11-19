@@ -40,9 +40,6 @@ add_custom_target(static_data ALL DEPENDS dict_chewing_v4 misc
         ${PROJECT_BINARY_DIR}/data/dict/chewing_v4/static_dict.bin
         ${PROJECT_BINARY_DIR}/static_data/static_dict.bin
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${PROJECT_BINARY_DIR}/data/dict/chewing_v4/rare_dict.bin
-        ${PROJECT_BINARY_DIR}/static_data/rare_dict.bin
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${PROJECT_BINARY_DIR}/data/dict/chewing_v4/static_lm.bin
         ${PROJECT_BINARY_DIR}/static_data/static_lm.bin
 )

@@ -157,7 +157,6 @@ mod tests {
 
         CompositeDict::new(
             StaticDict::new(),
-            StaticDict::new(),
             HistoryDict::new(string_table.clone()),
             SessionHistoryDict::new(string_table),
             user_dict,

@@ -19,36 +19,36 @@ pub(crate) enum ChewingCliCmd {
     Dump(Dump),
     /// Subcommands for dictionary index manipulation
     #[command(subcommand)]
-    Index(Index),
+    Dict(Dict),
     /// Subcommands for language model manipulation
     #[command(subcommand)]
     Lm(Lm),
 }
 
 #[derive(Subcommand)]
-pub(crate) enum Index {
+pub(crate) enum Dict {
     /// Create dictionary index file
-    CreateDict(IndexCreateDict),
+    CreateStaticDict(DictCreateStaticDict),
     /// Create string table index file
-    CreateStringTable(IndexCreateStringTable),
+    CreateStringTable(DictCreateStringTable),
 }
 
 #[derive(Args)]
-pub(crate) struct IndexCreateDict {
-    /// Path to the dictionary source file (tsi.csv)
-    pub(crate) tsi_csv: PathBuf,
-    /// Path to the words list (static_words.txt)
-    pub(crate) words_txt: PathBuf,
+pub(crate) struct DictCreateStaticDict {
+    /// Path to the dictionary source files (*.rec)
+    pub(crate) records: Vec<PathBuf>,
     /// Path to the output file (static_dict.bin)
-    pub(crate) dict_output: PathBuf,
+    #[arg(short, long)]
+    pub(crate) output: PathBuf,
 }
 
 #[derive(Args)]
-pub(crate) struct IndexCreateStringTable {
-    /// Path to the words list (static_words.txt)
-    pub(crate) words_txt: PathBuf,
+pub(crate) struct DictCreateStringTable {
+    /// Path to the dictionary source files (*.rec)
+    pub(crate) records: Vec<PathBuf>,
     /// Path to the output file (static_words.bin)
-    pub(crate) words_output: PathBuf,
+    #[arg(short, long)]
+    pub(crate) output: PathBuf,
 }
 
 #[derive(Subcommand)]
@@ -101,10 +101,8 @@ pub(crate) struct LmLearn {
 
 #[derive(Args)]
 pub(crate) struct LmPrepare {
-    /// Path to the dictionary source file (tsi.csv)
-    pub(crate) tsi_csv: PathBuf,
-    /// Path to the rare word source file (rare.csv)
-    pub(crate) rare_csv: PathBuf,
+    /// Path to the dictionary source files (*.rec)
+    pub(crate) records: Vec<PathBuf>,
 }
 
 #[derive(Args)]

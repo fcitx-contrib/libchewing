@@ -38,12 +38,6 @@ pub(crate) fn run(args: List) -> Result<(), Error> {
                     path,
                 });
             }
-            if let Some(path) = sp.find_file("rare_dict.bin") {
-                reports.push(Report {
-                    typ: "StaticDict",
-                    path,
-                });
-            }
             if let Some(path) = sp.find_file("static_lm.bin") {
                 reports.push(Report {
                     typ: "StaticLm",

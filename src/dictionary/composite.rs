@@ -11,7 +11,6 @@ use crate::{
 #[derive(Debug)]
 pub struct CompositeDict {
     pub(crate) static_dict: StaticDict,
-    pub(crate) rare_dict: StaticDict,
     pub(crate) history_dict: HistoryDict,
     pub(crate) session_dict: SessionHistoryDict,
     pub(crate) user_dict: UserDict,
@@ -38,14 +37,12 @@ impl CompositeWord {
 impl CompositeDict {
     pub fn new(
         static_dict: StaticDict,
-        rare_dict: StaticDict,
         history_dict: HistoryDict,
         session_dict: SessionHistoryDict,
         user_dict: UserDict,
     ) -> CompositeDict {
         CompositeDict {
             static_dict,
-            rare_dict,
             history_dict,
             session_dict,
             user_dict,
@@ -69,15 +66,6 @@ impl CompositeDict {
                 (ent.wid, f64::NEG_INFINITY, boost)
             })
             .collect();
-        // rare boost
-        for ent in self.rare_dict.lookup(syllables, strategy) {
-            const RARE_BOOST: i8 = UserDict::MIN + 1;
-            if let Some(pos) = res.iter().position(|cand| cand.0 == ent.wid) {
-                res[pos].2 = Some(RARE_BOOST);
-            } else {
-                res.push((ent.wid, f64::NEG_INFINITY, Some(RARE_BOOST)));
-            }
-        }
         // history boost
         for (wid, hist_prob) in self.history_dict.unigram(syllables, strategy) {
             if let Some(pos) = res.iter().position(|cand| cand.0 == wid) {

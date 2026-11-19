@@ -3,9 +3,9 @@ use clap::Parser;
 
 use crate::lm::PruningConfig;
 
+mod dict;
 mod dump;
 mod flags;
-mod index;
 mod info;
 mod list;
 mod lm;
@@ -28,17 +28,17 @@ fn main() -> Result<()> {
         flags::ChewingCliCmd::Info(args) => info::run(args)?,
         flags::ChewingCliCmd::List(args) => list::run(args)?,
         flags::ChewingCliCmd::Dump(args) => dump::run(args)?,
-        flags::ChewingCliCmd::Index(sub) => match sub {
-            flags::Index::CreateDict(args) => {
-                index::create_index_dict(&args.tsi_csv, &args.words_txt, &args.dict_output)?
+        flags::ChewingCliCmd::Dict(sub) => match sub {
+            flags::Dict::CreateStaticDict(args) => {
+                dict::create_static_dict(&args.records, &args.output)?
             }
-            flags::Index::CreateStringTable(args) => {
-                index::create_string_table(&args.words_txt, &args.words_output)?
+            flags::Dict::CreateStringTable(args) => {
+                dict::create_string_table(&args.records, &args.output)?
             }
         },
         flags::ChewingCliCmd::Lm(sub) => match sub {
             flags::Lm::Prepare(args) => {
-                lm::prepare(&args.tsi_csv, &args.rare_csv)?;
+                lm::prepare(&args.records)?;
             }
             flags::Lm::Eval(args) => {
                 lm::eval(&args.search_path, &args.model_bin, args.alpha, args.verbose)?;

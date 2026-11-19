@@ -358,8 +358,21 @@ impl TrieBuf<StaticDictEntry> {
                         let data_begin = data_encoder.len() as u32;
                         for ent in words {
                             data_encoder.write_data_exact(&ent.wid.0.to_le_bytes()[..3])?;
-                            // zero attributes
-                            data_encoder.write_uint(0)?;
+                            if ent.variant != WordVariant::Primary {
+                                data_encoder.write_uint(1)?;
+                                // tag
+                                data_encoder.write_i8(0)?;
+                                // value
+                                data_encoder.write_uint(1)?;
+                                data_encoder.write_u8(match ent.variant {
+                                    WordVariant::Primary => 0,
+                                    WordVariant::Secondary => 1,
+                                    WordVariant::Uncommon => 2,
+                                })?;
+                            } else {
+                                // zero attributes
+                                data_encoder.write_uint(0)?;
+                            }
                         }
                         let data_len = data_encoder.len() as u32 - data_begin;
                         index_encoder.write_u32(data_begin)?;

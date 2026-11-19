@@ -27,10 +27,6 @@ pub(crate) fn eval(search_path: &str, model_bin: &str, alpha: f64, verbose: bool
         sp.find_file("static_dict.bin")
             .context("find static_dict.bin")?,
     )?;
-    let rare_dict = StaticDict::open(
-        sp.find_file("rare_dict.bin")
-            .context("find rare_dict.bin")?,
-    )?;
     let lm = StaticLm::open(
         sp.find_file(model_bin).context("find static_lm.bin")?,
         LoadMode::Lazy,
@@ -39,13 +35,7 @@ pub(crate) fn eval(search_path: &str, model_bin: &str, alpha: f64, verbose: bool
     let user_dict = UserDict::new(string_table.clone());
     let session_dict = SessionHistoryDict::new(string_table.clone());
 
-    let dict = CompositeDict::new(
-        static_dict,
-        rare_dict,
-        history_dict,
-        session_dict,
-        user_dict,
-    );
+    let dict = CompositeDict::new(static_dict, history_dict, session_dict, user_dict);
 
     let lattice_builder = LatticeBuilder {
         strategy: LookupStrategy::Standard,
