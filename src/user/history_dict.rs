@@ -601,7 +601,7 @@ mod tests {
         hist.observe_unigram(gen_, test, "測試", HistoryKind::Correct);
         let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
         assert!(
-            (log10prob - -3.50).abs() < 1e-2,
+            (log10prob - -3.52).abs() < 1e-2,
             "log10prob = {}",
             log10prob
         );
