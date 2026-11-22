@@ -164,7 +164,7 @@ where
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Selection {
     /// The starting offset of the interval.
     pub start: usize,
@@ -172,6 +172,8 @@ pub struct Selection {
     pub end: usize,
     /// The selected word_id.
     pub wid: WordId,
+    /// The selection kind.
+    pub kind: SelectionKind,
 }
 
 impl Selection {
@@ -188,6 +190,12 @@ impl Selection {
     fn intersect_range(&self, start: usize, end: usize) -> bool {
         max(self.start, start) < min(self.end, end)
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelectionKind {
+    Auto,
+    Manual,
 }
 
 /// Input data collected by the Editor.
@@ -309,6 +317,13 @@ impl Composition {
     }
     pub fn push_selection(&mut self, selection: Selection) {
         assert!(selection.end <= self.len());
+        if self
+            .selections
+            .iter()
+            .any(|s| *s == selection && selection.kind == SelectionKind::Auto)
+        {
+            return;
+        }
         let mut to_remove = vec![];
         for (i, s) in self.selections.iter().enumerate() {
             if selection.intersect(&s) {
@@ -374,7 +389,7 @@ impl Composition {
 
 #[cfg(test)]
 mod test {
-    use crate::model::WordId;
+    use crate::{conversion::SelectionKind, model::WordId};
 
     use super::Selection;
 
@@ -384,16 +399,19 @@ mod test {
             start: 1,
             end: 3,
             wid: WordId(1),
+            kind: SelectionKind::Auto,
         };
         let s2 = Selection {
             start: 2,
             end: 4,
             wid: WordId(2),
+            kind: SelectionKind::Auto,
         };
         let s3 = Selection {
             start: 4,
             end: 6,
             wid: WordId(3),
+            kind: SelectionKind::Auto,
         };
         assert!(s1.intersect(&s2));
         assert!(!s1.intersect(&s3));

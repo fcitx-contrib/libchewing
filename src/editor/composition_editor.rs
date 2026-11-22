@@ -3,6 +3,7 @@
 use std::{
     cmp::min,
     fmt::{Debug, Display, Write},
+    ops::Deref,
 };
 
 use log::warn;
@@ -192,8 +193,9 @@ impl CompositionEditor {
     }
 }
 
-impl AsRef<Composition> for CompositionEditor {
-    fn as_ref(&self) -> &Composition {
+impl Deref for CompositionEditor {
+    type Target = Composition;
+    fn deref(&self) -> &Composition {
         &self.inner
     }
 }

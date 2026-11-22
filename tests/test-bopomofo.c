@@ -1118,6 +1118,8 @@ void test_Tab_at_the_end()
 {
     ChewingContext *ctx;
 
+    clean_userphrase();
+
     ctx = chewing_new();
     start_testcase(ctx);
 
@@ -1704,6 +1706,8 @@ void test_conversion_rules()
 {
     ChewingContext *ctx;
 
+    clean_userphrase();
+
     ctx = chewing_new();
     start_testcase(ctx);
 
@@ -2079,6 +2083,8 @@ void test_KB_HSU()
 void test_KB_HSU_example()
 {
     ChewingContext *ctx;
+
+    clean_userphrase();
 
     ctx = chewing_new();
     start_testcase(ctx);

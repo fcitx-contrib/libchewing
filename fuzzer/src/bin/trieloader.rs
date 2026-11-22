@@ -17,9 +17,9 @@ pub fn main() -> Result<()> {
     info!("[*] try to load the dictionary...");
     let dict = Trie::open(dict_path)?;
 
-    info!("[*] try to read the metadata...");
-    let info = dict.about();
-    debug!("[+] {:?}", info);
+    // info!("[*] try to read the metadata...");
+    // let info = dict.about();
+    // debug!("[+] {:?}", info);
 
     info!("[*] try to lookup a phrase...");
     let entries = dict.lookup(

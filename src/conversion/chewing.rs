@@ -104,7 +104,7 @@ mod tests {
     use crate::{
         conversion::{
             ChewingEngine, Composition, ConversionEngine, ConvertCtx, Decoder, Gap, Interval,
-            LatticeBuilder, Selection, Symbol, rule::RuleFilter,
+            LatticeBuilder, Selection, SelectionKind, Symbol, rule::RuleFilter,
         },
         dictionary::{CompositeDict, LookupStrategy, StringTable},
         lm::{StaticDict, StaticLm},
@@ -313,6 +313,7 @@ mod tests {
             start: 4,
             end: 6,
             wid: string_table.intern("戴錶"),
+            kind: SelectionKind::Manual,
         });
         assert_eq!(
             vec![
@@ -373,6 +374,7 @@ mod tests {
             start: 1,
             end: 3,
             wid: string_table.intern("酷音"),
+            kind: SelectionKind::Manual,
         });
         // FIXME: support substring selection?
         assert_eq!(
@@ -419,11 +421,13 @@ mod tests {
                 start: 0,
                 end: 1,
                 wid: string_table.intern("代"),
+                kind: SelectionKind::Manual,
             },
             Selection {
                 start: 1,
                 end: 2,
                 wid: string_table.intern("錶"),
+                kind: SelectionKind::Manual,
             },
         ] {
             composition.push_selection(sel);

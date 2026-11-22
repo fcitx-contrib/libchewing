@@ -3,7 +3,10 @@
 //! The auto user vocabulary list stores new words learned from user interactions
 
 use std::{
-    collections::{BTreeMap, btree_map::Entry},
+    collections::{
+        BTreeMap,
+        btree_map::{Entry, Iter as BTreeIter},
+    },
     fs::File,
     io::{BufRead, BufReader, Write},
     path::Path,
@@ -62,7 +65,13 @@ pub struct UniEntryIter<'a> {
 
 #[derive(Debug)]
 pub struct BiEntryIter<'a> {
-    inner: std::collections::btree_map::Iter<'a, (WordId, WordId), BiEntry>,
+    inner: BTreeIter<'a, (WordId, WordId), BiEntry>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum HistoryKind {
+    Accept,
+    Correct,
 }
 
 impl HistoryDict {
@@ -334,43 +343,57 @@ impl HistoryDict {
         self.generation += 1;
         self.generation
     }
-    pub(crate) fn observe_unigram(&mut self, g: u64, syllables: &[Syllable], word: &str) {
+    pub(crate) fn observe_unigram(
+        &mut self,
+        g: u64,
+        syllables: &[Syllable],
+        word: &str,
+        kind: HistoryKind,
+    ) {
         let wid = self.string_table.intern(word);
         let h = self.half_life;
+        let inc = match kind {
+            HistoryKind::Accept => 1.0,
+            HistoryKind::Correct => 10.0,
+        };
 
         let uni_t = self.unigram_total;
         let uni_lg = self.unigram_total_last_gen;
 
-        self.unigram_total = effective_count_f64(uni_t, g, uni_lg, h) + 1.0;
+        self.unigram_total = effective_count_f64(uni_t, g, uni_lg, h) + inc as f64;
         self.unigram_total_last_gen = g;
 
         let uni_entries = self.unigrams.get_or_insert_mut(syllables);
         if let Some(pos) = uni_entries.iter().position(|e| e.wid == wid) {
             let e = &mut uni_entries[pos];
-            e.count = effective_count(e.count, g, e.last_gen, h) + 1.0;
+            e.count = effective_count(e.count, g, e.last_gen, h) + inc;
             e.last_gen = g;
         } else {
             uni_entries.push(UniEntry {
                 wid,
-                count: 1.0,
+                count: inc,
                 last_gen: g,
             });
         }
     }
-    pub(crate) fn observe_bigram(&mut self, g: u64, prev: &str, word: &str) {
+    pub(crate) fn observe_bigram(&mut self, g: u64, prev: &str, word: &str, kind: HistoryKind) {
         let prev_wid = self.string_table.intern(prev);
         let wid = self.string_table.intern(word);
         let h = self.half_life;
+        let inc = match kind {
+            HistoryKind::Accept => 1.0,
+            HistoryKind::Correct => 500.0,
+        };
 
         match self.bigrams.entry((prev_wid, wid)) {
             Entry::Occupied(mut e) => {
                 let e = e.get_mut();
-                e.count = effective_count(e.count, g, e.last_gen, h) + 1.0;
+                e.count = effective_count(e.count, g, e.last_gen, h) + inc;
                 e.last_gen = g;
             }
             Entry::Vacant(e) => {
                 e.insert(BiEntry {
-                    count: 1.0,
+                    count: inc,
                     last_gen: g,
                 });
             }
@@ -378,10 +401,10 @@ impl HistoryDict {
         match self.bigram_totals.entry(prev_wid) {
             Entry::Occupied(mut e) => {
                 let (t, lg) = *e.get();
-                e.insert((effective_count_f64(t, g, lg, h) + 1.0, g));
+                e.insert((effective_count_f64(t, g, lg, h) + inc as f64, g));
             }
             Entry::Vacant(e) => {
-                e.insert((1.0, g));
+                e.insert((inc as f64, g));
             }
         }
     }
@@ -467,21 +490,24 @@ impl<'a> Iterator for BiEntryIter<'a> {
     }
 }
 
-/// Calculates the effective count using a decay function
-///
-/// # Parameters
-/// - count: number observed at last generation *lg*
-/// - g: current generation
-/// - lg: last seen generation
-/// - h: half-life
+// Calculates the effective count using a decay function
+//
+// # Parameters
+// - count: number observed at last generation *lg*
+// - g: current generation
+// - lg: last seen generation
+// - h: half-life
+#[inline]
+fn decay_factor(dt: u64, h: u32) -> f64 {
+    (-(dt as f64) / h as f64).exp2()
+}
+
 fn effective_count(count: f32, g: u64, lg: u64, h: u32) -> f32 {
-    let dt = (g - lg) as f32 / h as f32;
-    count * (-dt).exp2()
+    (count as f64 * decay_factor(g.saturating_sub(lg), h)) as f32
 }
 
 fn effective_count_f64(count: f64, g: u64, lg: u64, h: u32) -> f64 {
-    let dt = (g - lg) as f64 / h as f64;
-    count * (-dt).exp2()
+    count * decay_factor(g.saturating_sub(lg), h)
 }
 
 impl_context_error!(pub HistoryDictError);
@@ -504,7 +530,7 @@ mod tests {
         assert_eq!(hist.unigram(test, LookupStrategy::Standard), vec![]);
 
         let gen_ = hist.new_gen();
-        hist.observe_unigram(gen_, test, "測試");
+        hist.observe_unigram(gen_, test, "測試", HistoryKind::Accept);
         let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
         assert!(
             (log10prob - -5.00).abs() < 1e-2,
@@ -513,7 +539,7 @@ mod tests {
         );
 
         let gen_ = hist.new_gen();
-        hist.observe_unigram(gen_, test, "測試");
+        hist.observe_unigram(gen_, test, "測試", HistoryKind::Accept);
         let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
         assert!(
             (log10prob - -4.69).abs() < 1e-2,
@@ -522,7 +548,7 @@ mod tests {
         );
 
         let gen_ = hist.new_gen();
-        hist.observe_unigram(gen_, test, "測試");
+        hist.observe_unigram(gen_, test, "測試", HistoryKind::Accept);
         let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
         assert!(
             (log10prob - -4.52).abs() < 1e-2,
@@ -532,11 +558,50 @@ mod tests {
 
         for _ in 0..1000 {
             let gen_ = hist.new_gen();
-            hist.observe_unigram(gen_, test, "測試");
+            hist.observe_unigram(gen_, test, "測試", HistoryKind::Accept);
         }
         let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
         assert!(
             (log10prob - -2.00).abs() < 1e-2,
+            "log10prob = {}",
+            log10prob
+        );
+    }
+
+    #[test]
+    fn unigram_learning_curve_correction() {
+        let st = StringTable::new();
+        let mut hist = HistoryDict::new(st);
+        let test = &[
+            syl![Bopomofo::C, Bopomofo::TONE4],
+            syl![Bopomofo::SH, Bopomofo::TONE4],
+        ];
+
+        assert_eq!(hist.unigram(test, LookupStrategy::Standard), vec![]);
+
+        let gen_ = hist.new_gen();
+        hist.observe_unigram(gen_, test, "測試", HistoryKind::Correct);
+        let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
+        assert!(
+            (log10prob - -4.00).abs() < 1e-2,
+            "log10prob = {}",
+            log10prob
+        );
+
+        let gen_ = hist.new_gen();
+        hist.observe_unigram(gen_, test, "測試", HistoryKind::Correct);
+        let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
+        assert!(
+            (log10prob - -3.70).abs() < 1e-2,
+            "log10prob = {}",
+            log10prob
+        );
+
+        let gen_ = hist.new_gen();
+        hist.observe_unigram(gen_, test, "測試", HistoryKind::Correct);
+        let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
+        assert!(
+            (log10prob - -3.50).abs() < 1e-2,
             "log10prob = {}",
             log10prob
         );
@@ -555,7 +620,7 @@ mod tests {
             syl![Bopomofo::CH, Bopomofo::U, Bopomofo::TONE2],
         ];
         let gen_ = hist.new_gen();
-        hist.observe_unigram(gen_, test, "測試");
+        hist.observe_unigram(gen_, test, "測試", HistoryKind::Accept);
         let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
         assert!(
             (log10prob - -5.00).abs() < 1e-2,
@@ -564,7 +629,7 @@ mod tests {
         );
         for _ in 0..50_000 {
             let gen_ = hist.new_gen();
-            hist.observe_unigram(gen_, remove, "刪除");
+            hist.observe_unigram(gen_, remove, "刪除", HistoryKind::Accept);
         }
         let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
         assert!(
@@ -585,7 +650,7 @@ mod tests {
         assert!(hist.bigram(test, program).is_infinite());
 
         let gen_ = hist.new_gen();
-        hist.observe_bigram(gen_, "測試", "程式");
+        hist.observe_bigram(gen_, "測試", "程式", HistoryKind::Accept);
         let log10prob = hist.bigram(test, program);
         assert!(
             (log10prob - -5.00).abs() < 1e-2,
@@ -594,7 +659,7 @@ mod tests {
         );
 
         let gen_ = hist.new_gen();
-        hist.observe_bigram(gen_, "測試", "程式");
+        hist.observe_bigram(gen_, "測試", "程式", HistoryKind::Accept);
         let log10prob = hist.bigram(test, program);
         assert!(
             (log10prob - -4.69).abs() < 1e-2,
@@ -603,7 +668,7 @@ mod tests {
         );
 
         let gen_ = hist.new_gen();
-        hist.observe_bigram(gen_, "測試", "程式");
+        hist.observe_bigram(gen_, "測試", "程式", HistoryKind::Accept);
         let log10prob = hist.bigram(test, program);
         assert!(
             (log10prob - -4.52).abs() < 1e-2,
@@ -613,11 +678,49 @@ mod tests {
 
         for _ in 0..1000 {
             let gen_ = hist.new_gen();
-            hist.observe_bigram(gen_, "測試", "程式");
+            hist.observe_bigram(gen_, "測試", "程式", HistoryKind::Accept);
         }
         let log10prob = hist.bigram(test, program);
         assert!(
             (log10prob - -2.00).abs() < 1e-2,
+            "log10prob = {}",
+            log10prob
+        );
+    }
+
+    #[test]
+    fn bigram_learning_curve_correction() {
+        let st = StringTable::new();
+        let test = st.intern("測試");
+        let program = st.intern("程式");
+
+        let mut hist = HistoryDict::new(st);
+
+        assert!(hist.bigram(test, program).is_infinite());
+
+        let gen_ = hist.new_gen();
+        hist.observe_bigram(gen_, "測試", "程式", HistoryKind::Correct);
+        let log10prob = hist.bigram(test, program);
+        assert!(
+            (log10prob - -2.30).abs() < 1e-2,
+            "log10prob = {}",
+            log10prob
+        );
+
+        let gen_ = hist.new_gen();
+        hist.observe_bigram(gen_, "測試", "程式", HistoryKind::Correct);
+        let log10prob = hist.bigram(test, program);
+        assert!(
+            (log10prob - -2.00).abs() < 1e-2,
+            "log10prob = {}",
+            log10prob
+        );
+
+        let gen_ = hist.new_gen();
+        hist.observe_bigram(gen_, "測試", "程式", HistoryKind::Correct);
+        let log10prob = hist.bigram(test, program);
+        assert!(
+            (log10prob - -1.83).abs() < 1e-2,
             "log10prob = {}",
             log10prob
         );
@@ -634,7 +737,7 @@ mod tests {
         assert!(hist.bigram(test, program).is_infinite());
 
         let gen_ = hist.new_gen();
-        hist.observe_bigram(gen_, "測試", "程式");
+        hist.observe_bigram(gen_, "測試", "程式", HistoryKind::Accept);
         let log10prob = hist.bigram(test, program);
         assert!(
             (log10prob - -5.00).abs() < 1e-2,
@@ -643,7 +746,7 @@ mod tests {
         );
 
         let gen_ = hist.new_gen();
-        hist.observe_bigram(gen_, "測試", "程式");
+        hist.observe_bigram(gen_, "測試", "程式", HistoryKind::Accept);
         let log10prob = hist.bigram(test, program);
         assert!(
             (log10prob - -4.69).abs() < 1e-2,
@@ -652,7 +755,7 @@ mod tests {
         );
 
         let gen_ = hist.new_gen();
-        hist.observe_bigram(gen_, "測試", "程式");
+        hist.observe_bigram(gen_, "測試", "程式", HistoryKind::Accept);
         let log10prob = hist.bigram(test, program);
         assert!(
             (log10prob - -4.52).abs() < 1e-2,
@@ -662,7 +765,7 @@ mod tests {
 
         for _ in 0..1000 {
             let gen_ = hist.new_gen();
-            hist.observe_bigram(gen_, "測試", "城市");
+            hist.observe_bigram(gen_, "測試", "城市", HistoryKind::Accept);
         }
         let log10prob = hist.bigram(test, program);
         assert!(
@@ -688,7 +791,7 @@ mod tests {
         assert_eq!(hist.unigram(test, LookupStrategy::Standard), vec![]);
 
         let gen_ = hist.new_gen();
-        hist.observe_unigram(gen_, test, "測試");
+        hist.observe_unigram(gen_, test, "測試", HistoryKind::Accept);
         let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
         assert!(
             (log10prob - -5.00).abs() < 1e-2,
@@ -699,7 +802,7 @@ mod tests {
         assert!(hist.bigram(test_wid, program_wid).is_infinite());
 
         let gen_ = hist.new_gen();
-        hist.observe_bigram(gen_, "測試", "程式");
+        hist.observe_bigram(gen_, "測試", "程式", HistoryKind::Accept);
         let log10prob = hist.bigram(test_wid, program_wid);
         assert!(
             (log10prob - -5.00).abs() < 1e-2,
@@ -746,7 +849,7 @@ mod tests {
         assert_eq!(hist.unigram(test, LookupStrategy::Standard), vec![]);
 
         let gen_ = hist.new_gen();
-        hist.observe_unigram(gen_, test, "測試");
+        hist.observe_unigram(gen_, test, "測試", HistoryKind::Accept);
         let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
         assert!(
             (log10prob - -5.00).abs() < 1e-2,
@@ -757,7 +860,7 @@ mod tests {
         assert!(hist.bigram(test_wid, program_wid).is_infinite());
 
         let gen_ = hist.new_gen();
-        hist.observe_bigram(gen_, "測試", "程式");
+        hist.observe_bigram(gen_, "測試", "程式", HistoryKind::Accept);
         let log10prob = hist.bigram(test_wid, program_wid);
         assert!(
             (log10prob - -5.00).abs() < 1e-2,
@@ -780,7 +883,7 @@ mod tests {
             syl![Bopomofo::SH, Bopomofo::TONE4],
         ];
         let gen_ = hist.new_gen();
-        hist.observe_unigram(gen_, test, "測試");
+        hist.observe_unigram(gen_, test, "測試", HistoryKind::Accept);
 
         assert_eq!(
             hist.unigram(test, LookupStrategy::FuzzyPartialPrefix).len(),

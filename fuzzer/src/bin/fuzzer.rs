@@ -1,7 +1,7 @@
 use std::{
     env,
     ffi::CString,
-    io::{stdin, Read, Result},
+    io::{Read, Result, stdin},
     ptr::null_mut,
 };
 
@@ -23,13 +23,13 @@ use chewing_capi::{
         chewing_set_ShapeMode,
     },
     output::{
-        chewing_aux_Check, chewing_aux_Length, chewing_aux_String, chewing_aux_String_static,
-        chewing_bopomofo_Check, chewing_bopomofo_String_static, chewing_buffer_Check,
-        chewing_buffer_Len, chewing_buffer_String, chewing_buffer_String_static,
-        chewing_commit_Check, chewing_commit_String, chewing_commit_String_static,
-        chewing_cursor_Current, chewing_get_phoneSeq, chewing_get_phoneSeqLen,
-        chewing_interval_Enumerate, chewing_interval_Get, chewing_interval_hasNext,
-        chewing_keystroke_CheckAbsorb, chewing_keystroke_CheckIgnore, IntervalType,
+        IntervalType, chewing_aux_Check, chewing_aux_Length, chewing_aux_String,
+        chewing_aux_String_static, chewing_bopomofo_Check, chewing_bopomofo_String_static,
+        chewing_buffer_Check, chewing_buffer_Len, chewing_buffer_String,
+        chewing_buffer_String_static, chewing_commit_Check, chewing_commit_String,
+        chewing_commit_String_static, chewing_cursor_Current, chewing_get_phoneSeq,
+        chewing_get_phoneSeqLen, chewing_interval_Enumerate, chewing_interval_Get,
+        chewing_interval_hasNext, chewing_keystroke_CheckAbsorb, chewing_keystroke_CheckIgnore,
     },
     setup::{chewing_Reset, chewing_delete, chewing_free, chewing_new2},
 };
@@ -103,7 +103,7 @@ pub fn main() -> Result<()> {
         .expect("The required argument system dictionary path <PATH> is not provided.");
     let syspath = CString::new(syspath).unwrap();
 
-    let gen = env::var("GEN").is_ok();
+    let generation = env::var("GEN").is_ok();
 
     unsafe {
         let ctx = chewing_new2(
@@ -203,7 +203,7 @@ pub fn main() -> Result<()> {
             c"chewing.conversion_engine".as_ptr(),
             conversion_engine,
         );
-        if gen {
+        if generation {
             println!("# chewing_set_KBType(ctx, {});", kb_type);
             println!("# chewing_set_candPerPage(ctx, {});", cand_per_page);
             println!(
@@ -241,7 +241,7 @@ pub fn main() -> Result<()> {
                 Default => {
                     if let Some(Ok(key)) = ops.next() {
                         if key.is_ascii() && !key.is_ascii_control() {
-                            if gen {
+                            if generation {
                                 print!("{}", char::from(key));
                             }
                             chewing_handle_Default(ctx, key as i32);
@@ -249,13 +249,13 @@ pub fn main() -> Result<()> {
                     }
                 }
                 Backspace => {
-                    if gen {
+                    if generation {
                         print!("<B>");
                     }
                     chewing_handle_Backspace(ctx);
                 }
                 Capslock => {
-                    if gen {
+                    if generation {
                         print!("<CB>");
                     }
                     chewing_handle_Capslock(ctx);
@@ -263,7 +263,7 @@ pub fn main() -> Result<()> {
                 CtrlNum => {
                     if let Some(Ok(key)) = ops.next() {
                         if key.is_ascii_digit() {
-                            if gen {
+                            if generation {
                                 print!("<C{}>", key);
                             }
                             chewing_handle_CtrlNum(ctx, key as i32);
@@ -271,103 +271,103 @@ pub fn main() -> Result<()> {
                     }
                 }
                 Del => {
-                    if gen {
+                    if generation {
                         print!("<DC>");
                     }
                     chewing_handle_Del(ctx);
                 }
                 Enter => {
-                    if gen {
+                    if generation {
                         print!("<E>");
                     }
                     chewing_handle_Enter(ctx);
                 }
                 Esc => {
-                    if gen {
+                    if generation {
                         print!("<EE>");
                     }
                     chewing_handle_Esc(ctx);
                 }
                 Space => {
-                    if gen {
+                    if generation {
                         print!(" ");
                     }
                     chewing_handle_Space(ctx);
                 }
                 Tab => {
-                    if gen {
+                    if generation {
                         print!("<T>");
                     }
                     chewing_handle_Tab(ctx);
                 }
                 Home => {
-                    if gen {
+                    if generation {
                         print!("<H>");
                     }
                     chewing_handle_Home(ctx);
                 }
                 End => {
-                    if gen {
+                    if generation {
                         print!("<EN>");
                     }
                     chewing_handle_End(ctx);
                 }
                 Left => {
-                    if gen {
+                    if generation {
                         print!("<L>");
                     }
                     chewing_handle_Left(ctx);
                 }
                 Right => {
-                    if gen {
+                    if generation {
                         print!("<R>");
                     }
                     chewing_handle_Right(ctx);
                 }
                 Up => {
-                    if gen {
+                    if generation {
                         print!("<U>");
                     }
                     chewing_handle_Up(ctx);
                 }
                 Down => {
-                    if gen {
+                    if generation {
                         print!("<D>");
                     }
                     chewing_handle_Down(ctx);
                 }
                 ShiftLeft => {
-                    if gen {
+                    if generation {
                         print!("<SL>");
                     }
                     chewing_handle_ShiftLeft(ctx);
                 }
                 ShiftRight => {
-                    if gen {
+                    if generation {
                         print!("<SR>");
                     }
                     chewing_handle_ShiftRight(ctx);
                 }
                 ShiftSpace => {
-                    if gen {
+                    if generation {
                         print!("<SS>");
                     }
                     chewing_handle_ShiftSpace(ctx);
                 }
                 PageUp => {
-                    if gen {
+                    if generation {
                         print!("<PU>");
                     }
                     chewing_handle_PageUp(ctx);
                 }
                 PageDown => {
-                    if gen {
+                    if generation {
                         print!("<PD>");
                     }
                     chewing_handle_PageDown(ctx);
                 }
                 DblTab => {
-                    if gen {
+                    if generation {
                         print!("<TT>");
                     }
                     chewing_handle_DblTab(ctx);
@@ -375,7 +375,7 @@ pub fn main() -> Result<()> {
                 Numlock => {
                     if let Some(Ok(key)) = ops.next() {
                         if key.is_ascii_digit() {
-                            if gen {
+                            if generation {
                                 print!("<N{}>", key);
                             }
                             chewing_handle_Numlock(ctx, key as i32);
@@ -383,14 +383,14 @@ pub fn main() -> Result<()> {
                     }
                 }
                 Reset => {
-                    if gen {
+                    if generation {
                         print!("\n# chewing_Reset(ctx);\n");
                     }
                     chewing_Reset(ctx);
                 }
                 ChiEngMode => {
                     if let Some(Ok(key)) = ops.next() {
-                        if gen {
+                        if generation {
                             print!("\n# chewing_set_ChiEngMode(ctx, {});\n", key % 2);
                         }
                         chewing_set_ChiEngMode(ctx, (key % 2) as i32);
@@ -398,7 +398,7 @@ pub fn main() -> Result<()> {
                 }
                 ShapeMode => {
                     if let Some(Ok(key)) = ops.next() {
-                        if gen {
+                        if generation {
                             print!("\n# chewing_set_ShapeMode(ctx, {});\n", key % 2);
                         }
                         chewing_set_ShapeMode(ctx, (key % 2) as i32);
@@ -444,7 +444,7 @@ pub fn main() -> Result<()> {
         }
 
         chewing_delete(ctx);
-        if gen {
+        if generation {
             println!();
         }
     }
