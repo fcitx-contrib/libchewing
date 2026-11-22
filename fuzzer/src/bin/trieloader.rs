@@ -1,7 +1,7 @@
 use std::{env, io::Result};
 
 use chewing::{
-    dictionary::{Dictionary, LookupStrategy, Trie},
+    dictionary::{LookupStrategy, Trie},
     syl,
     zhuyin::Bopomofo,
 };
