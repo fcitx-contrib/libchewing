@@ -28,7 +28,6 @@ impl ConversionEngine for SimpleEngine {
                     },
                     start: i,
                     end: i + 1,
-                    is_phrase: false,
                     text: sym.to_char().unwrap().to_string().into_boxed_str(),
                 });
             } else {
@@ -53,7 +52,6 @@ impl ConversionEngine for SimpleEngine {
                     },
                     start: i,
                     end: i + 1,
-                    is_phrase: true,
                     text: phrase_str.into_boxed_str(),
                 })
             }
@@ -67,7 +65,6 @@ impl ConversionEngine for SimpleEngine {
                     },
                     start: s.start,
                     end: s.end,
-                    is_phrase: true,
                     text: text.into_boxed_str(),
                 })
             } else {
@@ -157,42 +154,36 @@ mod tests {
                         src_span: Span { start: 0, end: 1 },
                         start: 0,
                         end: 1,
-                        is_phrase: true,
                         text: "國".into()
                     },
                     Interval {
                         src_span: Span { start: 1, end: 2 },
                         start: 1,
                         end: 2,
-                        is_phrase: true,
                         text: "民".into()
                     },
                     Interval {
                         src_span: Span { start: 2, end: 3 },
                         start: 2,
                         end: 3,
-                        is_phrase: true,
                         text: "大".into()
                     },
                     Interval {
                         src_span: Span { start: 3, end: 4 },
                         start: 3,
                         end: 4,
-                        is_phrase: true,
                         text: "會".into()
                     },
                     Interval {
                         src_span: Span { start: 4, end: 5 },
                         start: 4,
                         end: 5,
-                        is_phrase: true,
                         text: "代".into()
                     },
                     Interval {
                         src_span: Span { start: 5, end: 6 },
                         start: 5,
                         end: 6,
-                        is_phrase: true,
                         text: "表".into()
                     },
                 ],

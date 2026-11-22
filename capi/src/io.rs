@@ -2853,12 +2853,18 @@ pub unsafe extern "C" fn chewing_cand_close(ctx: *mut ChewingContext) -> c_int {
 pub unsafe extern "C" fn chewing_interval_Enumerate(ctx: *mut ChewingContext) {
     let ctx = as_mut_or_return!(ctx);
     let _logger_guard = init_scoped_logging(ctx.logger_fn, ctx.logger_data);
-
-    ctx.interval_iter = Some(
-        (Box::new(ctx.editor.intervals().filter(|it| it.is_phrase))
-            as Box<dyn Iterator<Item = Interval>>)
-            .peekable(),
-    );
+    let is_phrase = |it: &Interval| -> bool {
+        ctx.editor.symbols()[it.src_span.to_range()]
+            .iter()
+            .all(|s| s.is_syllable())
+    };
+    let intervals = ctx
+        .editor
+        .intervals()
+        .filter(|it| is_phrase(it))
+        .collect::<Vec<_>>();
+    ctx.interval_iter =
+        Some((Box::new(intervals.into_iter()) as Box<dyn Iterator<Item = Interval>>).peekable());
 }
 
 /// Checks whether there are more intervals or not.

@@ -6,7 +6,7 @@ use log::{Level, debug, log_enabled};
 use super::{Composition, ConversionEngine, ConvertCtx, Gap, Interval, Outcome};
 use crate::{
     conversion::{Decoder, DecoderCtx, LatticeBuilder, rule::RuleFilter},
-    model::{Candidate, Span},
+    model::Span,
 };
 
 /// The default Chewing conversion method.
@@ -43,29 +43,20 @@ impl ConversionEngine for ChewingEngine {
                 let intervals = hyp
                     .candidates
                     .into_iter()
-                    .map(|cand| match cand {
-                        Candidate::None => {
-                            (Span::default(), "<unk>".to_string().into_boxed_str(), false)
-                        }
-                        Candidate::Word { wid, span, .. } => {
-                            let text = ctx
-                                .string_table
-                                .get_text(wid)
-                                .unwrap_or("<unk>".into())
-                                .to_string()
-                                .into_boxed_str();
-                            (span, text, true)
-                        }
-                        Candidate::Grapheme { text, span, .. } => {
-                            (span, text.into_boxed_str(), false)
-                        }
+                    .map(|cand| {
+                        let text = ctx
+                            .string_table
+                            .get_text(cand.wid)
+                            .unwrap_or("<unk>".into())
+                            .to_string()
+                            .into_boxed_str();
+                        (cand.span, text)
                     })
-                    .map(|(src_span, text, is_phrase)| {
+                    .map(|(src_span, text)| {
                         let int = Interval {
                             src_span,
                             start: cursor,
                             end: cursor + text.as_bytes().graphemes().count(),
-                            is_phrase,
                             text,
                         };
                         cursor = int.end;
@@ -89,10 +80,6 @@ fn glue_fn(com: &Composition, mut acc: Vec<Interval>, interval: Interval) -> Vec
         return acc;
     }
     let last = acc.last().expect("acc should have at least one item");
-    if !last.is_phrase || !interval.is_phrase {
-        acc.push(interval);
-        return acc;
-    }
     if let Some(Gap::Glue) = com.gap(last.end) {
         let last = acc.pop().expect("acc should have at least one item");
         let mut phrase = last.text.into_string();
@@ -104,7 +91,6 @@ fn glue_fn(com: &Composition, mut acc: Vec<Interval>, interval: Interval) -> Vec
             },
             start: last.start,
             end: interval.end,
-            is_phrase: true,
             text: phrase.into_boxed_str(),
         })
     } else {
@@ -172,6 +158,7 @@ mod tests {
             string_table: &string_table.clone(),
         };
         let word_lattice_builder = LatticeBuilder {
+            string_table: string_table.clone(),
             strategy: LookupStrategy::Standard,
         };
         let rule_filter = RuleFilter::new(string_table.clone());
@@ -200,21 +187,18 @@ mod tests {
                     src_span: Span { start: 0, end: 2 },
                     start: 0,
                     end: 2,
-                    is_phrase: true,
                     text: "國民".into()
                 },
                 Interval {
                     src_span: Span { start: 2, end: 4 },
                     start: 2,
                     end: 4,
-                    is_phrase: true,
                     text: "大會".into()
                 },
                 Interval {
                     src_span: Span { start: 4, end: 6 },
                     start: 4,
                     end: 6,
-                    is_phrase: true,
                     text: "代表".into()
                 },
             ],
@@ -231,6 +215,7 @@ mod tests {
             string_table: &string_table.clone(),
         };
         let word_lattice_builder = LatticeBuilder {
+            string_table: string_table.clone(),
             strategy: LookupStrategy::Standard,
         };
         let rule_filter = RuleFilter::new(string_table.clone());
@@ -261,35 +246,30 @@ mod tests {
                     src_span: Span { start: 0, end: 1 },
                     start: 0,
                     end: 1,
-                    is_phrase: true,
                     text: "國".into()
                 },
                 Interval {
                     src_span: Span { start: 1, end: 2 },
                     start: 1,
                     end: 2,
-                    is_phrase: true,
                     text: "民".into()
                 },
                 Interval {
                     src_span: Span { start: 2, end: 4 },
                     start: 2,
                     end: 4,
-                    is_phrase: true,
                     text: "大會".into()
                 },
                 Interval {
                     src_span: Span { start: 4, end: 5 },
                     start: 4,
                     end: 5,
-                    is_phrase: true,
                     text: "代".into()
                 },
                 Interval {
                     src_span: Span { start: 5, end: 6 },
                     start: 5,
                     end: 6,
-                    is_phrase: true,
                     text: "表".into()
                 },
             ],
@@ -306,6 +286,7 @@ mod tests {
             string_table: &string_table.clone(),
         };
         let word_lattice_builder = LatticeBuilder {
+            string_table: string_table.clone(),
             strategy: LookupStrategy::Standard,
         };
         let rule_filter = RuleFilter::new(string_table.clone());
@@ -339,21 +320,18 @@ mod tests {
                     src_span: Span { start: 0, end: 2 },
                     start: 0,
                     end: 2,
-                    is_phrase: true,
                     text: "國民".into()
                 },
                 Interval {
                     src_span: Span { start: 2, end: 4 },
                     start: 2,
                     end: 4,
-                    is_phrase: true,
                     text: "大會".into()
                 },
                 Interval {
                     src_span: Span { start: 4, end: 6 },
                     start: 4,
                     end: 6,
-                    is_phrase: true,
                     text: "戴錶".into()
                 },
             ],
@@ -371,6 +349,7 @@ mod tests {
             string_table: &string_table.clone(),
         };
         let word_lattice_builder = LatticeBuilder {
+            string_table: string_table.clone(),
             strategy: LookupStrategy::Standard,
         };
         let rule_filter = RuleFilter::new(string_table.clone());
@@ -401,7 +380,6 @@ mod tests {
                 src_span: Span { start: 0, end: 3 },
                 start: 0,
                 end: 3,
-                is_phrase: true,
                 text: "新酷音".into()
             }],
             engine.convert(ctx, &composition)[0].intervals
@@ -417,6 +395,7 @@ mod tests {
             string_table: &string_table.clone(),
         };
         let word_lattice_builder = LatticeBuilder {
+            string_table: string_table.clone(),
             strategy: LookupStrategy::Standard,
         };
         let rule_filter = RuleFilter::new(string_table.clone());
@@ -455,14 +434,12 @@ mod tests {
                     src_span: Span { start: 0, end: 1 },
                     start: 0,
                     end: 1,
-                    is_phrase: true,
                     text: "代".into()
                 },
                 Interval {
                     src_span: Span { start: 1, end: 2 },
                     start: 1,
                     end: 2,
-                    is_phrase: true,
                     text: "錶".into()
                 }
             ],
@@ -479,6 +456,7 @@ mod tests {
             string_table: &string_table.clone(),
         };
         let word_lattice_builder = LatticeBuilder {
+            string_table: string_table.clone(),
             strategy: LookupStrategy::Standard,
         };
         let rule_filter = RuleFilter::new(string_table.clone());
@@ -505,14 +483,12 @@ mod tests {
                     src_span: Span { start: 0, end: 2 },
                     start: 0,
                     end: 2,
-                    is_phrase: true,
                     text: "測試".into()
                 },
                 Interval {
                     src_span: Span { start: 2, end: 4 },
                     start: 2,
                     end: 4,
-                    is_phrase: true,
                     text: "一下".into()
                 }
             ],
@@ -524,14 +500,12 @@ mod tests {
                     src_span: Span { start: 0, end: 3 },
                     start: 0,
                     end: 3,
-                    is_phrase: true,
                     text: "測試儀".into()
                 },
                 Interval {
                     src_span: Span { start: 3, end: 4 },
                     start: 3,
                     end: 4,
-                    is_phrase: true,
                     text: "下".into()
                 }
             ],
@@ -543,14 +517,12 @@ mod tests {
                     src_span: Span { start: 0, end: 2 },
                     start: 0,
                     end: 2,
-                    is_phrase: true,
                     text: "測試".into()
                 },
                 Interval {
                     src_span: Span { start: 2, end: 4 },
                     start: 2,
                     end: 4,
-                    is_phrase: true,
                     text: "一下".into()
                 }
             ]),
@@ -572,6 +544,7 @@ mod tests {
             string_table: &string_table.clone(),
         };
         let word_lattice_builder = LatticeBuilder {
+            string_table: string_table.clone(),
             strategy: LookupStrategy::Standard,
         };
         let rule_filter = RuleFilter::new(string_table.clone());

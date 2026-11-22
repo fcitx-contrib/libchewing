@@ -179,7 +179,7 @@ impl StringTable {
             return wid;
         }
         let mut lock = self.inner_mut.write().expect("StringTable lock posioned");
-        let wid = WordId::MIN_USER + lock.vec.len() as u32;
+        let wid = WordId::MIN_RUNTIME + lock.vec.len() as u32;
         lock.vec.push(word.to_owned());
         lock.map.insert(word.to_owned(), wid);
         WordId(wid)
@@ -212,7 +212,7 @@ impl StringTable {
                 let e = offset_1;
                 Some(ro.buffer[s..e].trim_ascii_end().to_owned())
             }
-            WordOrig::User => {
+            WordOrig::Runtime => {
                 let lock = self.inner_mut.read().expect("StringTable lock posioned");
                 let offset = wid.as_offset();
                 lock.vec.get(offset).map(|s| s.to_owned())

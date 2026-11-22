@@ -25,7 +25,7 @@ pub struct CompositeWord {
 
 impl CompositeWord {
     pub(crate) fn to_candidate(self, span: Span) -> Candidate {
-        Candidate::Word {
+        Candidate {
             wid: self.wid,
             hist_prob: self.hist_prob,
             user_pref: self.user_pref,

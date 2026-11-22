@@ -284,6 +284,7 @@ impl Editor {
                 CompositeDict::new(static_dict, hist_dict, session_dict, user_dict);
 
             let word_lattice_builder = LatticeBuilder {
+                string_table: string_table.clone(),
                 strategy: LookupStrategy::Standard,
             };
             let decoder = Decoder {
@@ -435,6 +436,7 @@ impl Editor {
                 ConversionEngineKind::SimpleEngine => Box::new(SimpleEngine),
                 ConversionEngineKind::ChewingEngine => Box::new(ChewingEngine {
                     word_lattice_builder: LatticeBuilder {
+                        string_table: self.shared.string_table.clone(),
                         strategy: LookupStrategy::Standard,
                     },
                     decoder: self.shared.decoder.clone(),
@@ -442,6 +444,7 @@ impl Editor {
                 }),
                 ConversionEngineKind::FuzzyChewingEngine => Box::new(ChewingEngine {
                     word_lattice_builder: LatticeBuilder {
+                        string_table: self.shared.string_table.clone(),
                         strategy: LookupStrategy::FuzzyPartialPrefix,
                     },
                     decoder: self.shared.decoder.clone(),
@@ -849,14 +852,12 @@ impl SharedState {
                 should_skip -= interval.len();
                 continue;
             }
-            if interval.is_phrase {
-                let wid = self.string_table.intern(&interval.text);
-                self.com.select(Selection {
-                    start: interval.start,
-                    end: interval.end,
-                    wid,
-                });
-            }
+            let wid = self.string_table.intern(&interval.text);
+            self.com.select(Selection {
+                start: interval.start,
+                end: interval.end,
+                wid,
+            });
         }
         self.nth_conversion = 0;
         debug!("snapshot current composition: {}", self.com);
@@ -1031,9 +1032,14 @@ impl SharedState {
     fn auto_learn(&mut self, intervals: &[Interval]) {
         let g = self.dict.history_dict.new_gen();
         let now = Instant::now();
+        let is_phrase = |it: &Interval| -> bool {
+            self.com.symbols()[it.src_span.to_range()]
+                .iter()
+                .all(|s| s.is_syllable())
+        };
         debug!("intervals {:?}", intervals);
-        for subclause in intervals.chunk_by(|a, b| a.is_phrase && b.is_phrase) {
-            if !subclause[0].is_phrase {
+        for subclause in intervals.chunk_by(|a, b| is_phrase(a) && is_phrase(b)) {
+            if !is_phrase(&subclause[0]) {
                 continue;
             }
             let iter = if self.options.auto_learn_new_words {
@@ -2222,6 +2228,7 @@ impl EditorBuilder {
         );
 
         let word_lattice_builder = LatticeBuilder {
+            string_table: self.string_table.clone(),
             strategy: self.lookup_strategy,
         };
 
@@ -2697,21 +2704,18 @@ mod tests {
                 src_span: Span { start: 0, end: 2 },
                 start: 0,
                 end: 2,
-                is_phrase: true,
                 text: "今天".into(),
             },
             Interval {
                 src_span: Span { start: 2, end: 4 },
                 start: 2,
                 end: 4,
-                is_phrase: true,
                 text: "天氣".into(),
             },
             Interval {
                 src_span: Span { start: 4, end: 6 },
                 start: 4,
                 end: 6,
-                is_phrase: true,
                 text: "真好".into(),
             },
         ];
@@ -2759,28 +2763,24 @@ mod tests {
                 src_span: Span { start: 0, end: 2 },
                 start: 0,
                 end: 2,
-                is_phrase: true,
                 text: "今天".into(),
             },
             Interval {
                 src_span: Span { start: 2, end: 3 },
                 start: 2,
                 end: 3,
-                is_phrase: true,
                 text: "也".into(),
             },
             Interval {
                 src_span: Span { start: 3, end: 4 },
                 start: 3,
                 end: 4,
-                is_phrase: true,
                 text: "是".into(),
             },
             Interval {
                 src_span: Span { start: 4, end: 7 },
                 start: 4,
                 end: 7,
-                is_phrase: true,
                 text: "好天氣".into(),
             },
         ];
@@ -2830,28 +2830,24 @@ mod tests {
                 src_span: Span { start: 0, end: 2 },
                 start: 0,
                 end: 2,
-                is_phrase: true,
                 text: "今天".into(),
             },
             Interval {
                 src_span: Span { start: 2, end: 3 },
                 start: 2,
                 end: 3,
-                is_phrase: true,
                 text: "也".into(),
             },
             Interval {
                 src_span: Span { start: 3, end: 4 },
                 start: 3,
                 end: 4,
-                is_phrase: true,
                 text: "是".into(),
             },
             Interval {
                 src_span: Span { start: 4, end: 7 },
                 start: 4,
                 end: 7,
-                is_phrase: true,
                 text: "好天氣".into(),
             },
         ];

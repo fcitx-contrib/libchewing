@@ -10,7 +10,6 @@ use chewing::{
     conversion::{Decoder, DecoderCtx, Lattice},
     dictionary::StringTable,
     lm::{LoadMode, StaticLm},
-    model::Candidate,
     user::HistoryDict,
 };
 
@@ -47,20 +46,14 @@ pub(crate) fn segment(static_lm: &Path, words: &Path) -> Result<()> {
                     let Ok(line) = work_recv.recv() else {
                         return;
                     };
-                    let lattice = Lattice::from_str(&line, |s| string_table.get_wid(s));
+                    let lattice = Lattice::from_str(&line, |s| string_table.intern(s));
                     let hypotheses = decoder.decoden(DecoderCtx { hist: &hist }, lattice, 1);
                     for hyp in hypotheses {
                         let mut segmented = String::new();
                         for (i, segstr) in hyp
                             .candidates
                             .into_iter()
-                            .map(|cand| match cand {
-                                Candidate::Word { wid, .. } => {
-                                    string_table.get_text(wid).unwrap_or("<unk>".into())
-                                }
-                                Candidate::Grapheme { text, .. } => text,
-                                Candidate::None => "<unk>".into(),
-                            })
+                            .map(|cand| string_table.get_text(cand.wid).unwrap_or("<unk>".into()))
                             .enumerate()
                         {
                             if i == 0 {

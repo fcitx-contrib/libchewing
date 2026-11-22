@@ -56,8 +56,6 @@ pub struct Interval {
     pub start: usize,
     /// The end (exclusive) of the interval.
     pub end: usize,
-    /// Whether the output is a phrase from dictionary or just symbols.
-    pub is_phrase: bool,
     /// The output string.
     pub text: Box<str>,
 }

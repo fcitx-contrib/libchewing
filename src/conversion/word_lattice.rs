@@ -5,7 +5,7 @@ use log::trace;
 
 use crate::{
     conversion::{Composition, Gap, Symbol},
-    dictionary::{CompositeDict, LookupStrategy},
+    dictionary::{CompositeDict, LookupStrategy, StringTable},
     model::{Candidate, Span, WordId},
     zhuyin::{Syllable, SyllableVec},
 };
@@ -23,6 +23,15 @@ pub(crate) struct Edge {
     pub(crate) cand: Candidate,
 }
 
+impl Edge {
+    pub(crate) fn beginning() -> Self {
+        Edge {
+            end: 0,
+            cand: Candidate::beginning(),
+        }
+    }
+}
+
 impl Lattice {
     /// Builds a word lattice from any string, instead of phonetic input.
     ///
@@ -31,7 +40,7 @@ impl Lattice {
     /// - `find_words`: A closure that maps a sub-string to a [`WordId`]
     pub fn from_str<F>(s: &str, find_words: F) -> Lattice
     where
-        F: Fn(&str) -> Option<WordId>,
+        F: Fn(&str) -> WordId,
     {
         // Cache char indexes
         let mut chars_vec: Vec<usize> = s.as_bytes().grapheme_indices().map(|ci| ci.0).collect();
@@ -47,31 +56,19 @@ impl Lattice {
                 let s_start = chars_vec[start];
                 let s_end = chars_vec[end];
                 let substr = &s[s_start..s_end];
-                if let Some(wid) = find_words(&substr) {
-                    edges[start].push(Edge {
-                        end: end as u8,
-                        cand: Candidate::Word {
-                            wid,
-                            hist_prob: f64::NEG_INFINITY,
-                            user_pref: None,
-                            span: Span {
-                                start: start as u8,
-                                end: end as u8,
-                            },
+                let wid = find_words(&substr);
+                edges[start].push(Edge {
+                    end: end as u8,
+                    cand: Candidate {
+                        wid,
+                        hist_prob: f64::NEG_INFINITY,
+                        user_pref: None,
+                        span: Span {
+                            start: start as u8,
+                            end: end as u8,
                         },
-                    });
-                } else if (end - start) == 1 {
-                    edges[start].push(Edge {
-                        end: end as u8,
-                        cand: Candidate::Grapheme {
-                            text: substr.to_owned(),
-                            span: Span {
-                                start: start as u8,
-                                end: end as u8,
-                            },
-                        },
-                    });
-                }
+                    },
+                });
             }
         }
         Lattice { len, edges }
@@ -79,8 +76,9 @@ impl Lattice {
 }
 
 /// Builds word lattice from a composition.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct LatticeBuilder {
+    pub string_table: StringTable,
     pub strategy: LookupStrategy,
 }
 
@@ -113,8 +111,10 @@ impl LatticeBuilder {
         if symbols.len() == 1
             && let Some(sym) = symbols[0].to_char()
         {
-            return vec![Candidate::Grapheme {
-                text: sym,
+            return vec![Candidate {
+                wid: self.string_table.intern(&sym),
+                hist_prob: f64::NEG_INFINITY,
+                user_pref: None,
                 span: Span {
                     start: start as u8,
                     end: (start + 1) as u8,
@@ -139,7 +139,7 @@ impl LatticeBuilder {
 
         for selection in &com.selections {
             if selection.start == start && selection.end == end {
-                return vec![Candidate::Word {
+                return vec![Candidate {
                     wid: selection.wid,
                     hist_prob: f64::NEG_INFINITY,
                     user_pref: None,

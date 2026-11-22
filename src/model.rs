@@ -1,10 +1,19 @@
 //! Common types shared by all components
 
-use std::{fmt::Display, ops::Deref};
+use std::{
+    fmt::Display,
+    ops::{Deref, Range},
+};
 
 /// Locally unique id for a word
-#[derive(Debug, Default, Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub struct WordId(pub u32);
+
+impl Default for WordId {
+    fn default() -> Self {
+        WordId::UNKNOWN
+    }
+}
 
 impl Deref for WordId {
     type Target = u32;
@@ -27,8 +36,10 @@ impl From<u32> for WordId {
 
 impl WordId {
     pub(crate) const MIN_STATIC: u32 = 0x00000000;
-    pub(crate) const MIN_USER: u32 = 0x01000000;
+    pub(crate) const MIN_RUNTIME: u32 = 0x01000000;
     pub(crate) const UNKNOWN: WordId = WordId(0xFF000000);
+    /// Beginning of sentence token
+    pub(crate) const BOS: WordId = WordId(0xFFFFFFFF);
     pub(crate) fn as_offset(&self) -> usize {
         (self.0 & 0x00FFFFFF) as usize
     }
@@ -39,8 +50,8 @@ impl WordId {
 pub enum WordOrig {
     /// The word is defined in the static word list
     Static,
-    /// The word is defined in the user vocabulary
-    User,
+    /// The word is from runtime interned word list
+    Runtime,
     /// Unknown origin, might be invalid
     Unknown,
 }
@@ -50,7 +61,7 @@ impl WordId {
         let prefix = self.0 & 0xFF000000;
         match prefix {
             WordId::MIN_STATIC => WordOrig::Static,
-            WordId::MIN_USER => WordOrig::User,
+            WordId::MIN_RUNTIME => WordOrig::Runtime,
             _ => WordOrig::Unknown,
         }
     }
@@ -80,40 +91,37 @@ impl Span {
     pub fn len(&self) -> usize {
         (self.end - self.start) as usize
     }
+    pub fn to_range(&self) -> Range<usize> {
+        (self.start as usize)..(self.end as usize)
+    }
 }
 
 /// A possible intepretation of the input state.
 #[derive(Debug, Clone, Default)]
-pub enum Candidate {
-    #[default]
-    None,
-    Word {
-        wid: WordId,
-        hist_prob: f64,
-        user_pref: Option<i8>,
-        span: Span,
-    },
-    Grapheme {
-        text: String,
-        span: Span,
-    },
-}
-
-impl Candidate {
-    pub fn is_word(&self) -> bool {
-        matches!(self, Candidate::Word { .. })
-    }
+pub struct Candidate {
+    pub wid: WordId,
+    pub hist_prob: f64,
+    pub user_pref: Option<i8>,
+    pub span: Span,
 }
 
 impl PartialEq for Candidate {
     fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Candidate::None, Candidate::None) => true,
-            (Candidate::Word { wid: w1, .. }, Candidate::Word { wid: w2, .. }) => w1 == w2,
-            (Candidate::Grapheme { text: g1, .. }, Candidate::Grapheme { text: g2, .. }) => {
-                g1 == g2
-            }
-            _ => false,
+        self.wid == other.wid
+    }
+}
+
+impl Candidate {
+    pub(crate) fn beginning() -> Candidate {
+        Candidate {
+            wid: WordId::BOS,
+            ..Default::default()
+        }
+    }
+    pub(crate) fn unknown() -> Candidate {
+        Candidate {
+            wid: WordId::UNKNOWN,
+            ..Default::default()
         }
     }
 }

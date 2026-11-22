@@ -38,6 +38,7 @@ pub(crate) fn eval(search_path: &str, model_bin: &str, alpha: f64, verbose: bool
     let dict = CompositeDict::new(static_dict, history_dict, session_dict, user_dict);
 
     let lattice_builder = LatticeBuilder {
+        string_table: string_table.clone(),
         strategy: LookupStrategy::Standard,
     };
     let decoder = Decoder { lm, lambda: alpha };

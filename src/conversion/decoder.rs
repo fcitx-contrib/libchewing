@@ -1,6 +1,6 @@
 //! Decode WordLattice to ranked hypotheses
 
-use std::{cmp::Ordering, ops::Neg};
+use std::cmp::Ordering;
 
 use crate::{
     conversion::word_lattice::{Edge, Lattice},
@@ -72,7 +72,7 @@ impl Decoder {
                 .map(|e| {
                     (
                         e.end,
-                        OrderedF64(self.cost_fun(ctx, &Candidate::None, &e.cand)),
+                        OrderedF64(self.cost_fun(ctx, &Candidate::unknown(), &e.cand)),
                         e.clone(),
                     )
                 })
@@ -102,7 +102,7 @@ impl Decoder {
             .iter()
             .map(|c| {
                 (
-                    OrderedF64(self.cost_fun(ctx, &Candidate::None, &c.to_candidate(span))),
+                    OrderedF64(self.cost_fun(ctx, &Candidate::unknown(), &c.to_candidate(span))),
                     c,
                 )
             })
@@ -111,24 +111,8 @@ impl Decoder {
         ranked.into_iter().map(|(_, w)| w.clone()).collect()
     }
     fn cost_fun(&self, ctx: DecoderCtx<'_>, w1: &Candidate, w2: &Candidate) -> f64 {
-        let (wid1, wid2) = match (w1, w2) {
-            (Candidate::Word { wid: a, .. }, Candidate::Word { wid: b, .. }) => (*a, *b),
-            (_, Candidate::Grapheme { .. }) => {
-                // Selected words, snapshots, or punctuations has 100% certanity
-                return 0.0;
-            }
-            (_, Candidate::Word { wid: b, .. }) => (WordId::UNKNOWN, *b),
-            _ => return ERROR_FLOOR.neg(),
-        };
-        let (hist_prob, user_pref) = match w2 {
-            Candidate::Word {
-                wid: _,
-                hist_prob,
-                user_pref,
-                span: _,
-            } => (*hist_prob, *user_pref),
-            _ => (f64::NEG_INFINITY, None),
-        };
+        let (wid1, wid2) = (w1.wid, w2.wid);
+        let (hist_prob, user_pref) = (w2.hist_prob, w2.user_pref);
         // Linear interpolation base unigram and history unigram
         let p_uni = log10_sum_exp(
             LOG10_LAMBDA_BASE_UNIGRAM + self.lm.unigram(wid2),
@@ -153,7 +137,6 @@ impl Decoder {
     }
 }
 
-const ERROR_FLOOR: f64 = -30.0;
 const MANUAL_BOOST_FACTOR: f64 = 5.0;
 const LOG10_LAMBDA_HIST_UNIGRAM: f64 = -0.221849;
 const LOG10_LAMBDA_BASE_UNIGRAM: f64 = -0.30103;
@@ -192,8 +175,8 @@ where
     // layers[p]: up to k-best (cost, tid) prefixes ending at p with a surface.
     let mut layers: Vec<Vec<(Candidate, Vec<KEntry>)>> = vec![vec![]; len + 1];
 
-    trails.push((0, Edge::default()));
-    layers[0].push((Candidate::None, vec![KEntry { cost: 0.0, tid: 0 }]));
+    trails.push((0, Edge::beginning()));
+    layers[0].push((Candidate::beginning(), vec![KEntry { cost: 0.0, tid: 0 }]));
 
     for p in 0..len {
         let layer = std::mem::take(&mut layers[p]);
@@ -301,7 +284,7 @@ mod test {
     };
 
     fn word(wid: u32) -> Candidate {
-        Candidate::Word {
+        Candidate {
             wid: WordId(wid),
             hist_prob: 0.0,
             user_pref: None,
@@ -345,10 +328,7 @@ mod test {
     }
 
     fn multiple_cost(_c1: &Candidate, c2: &Candidate) -> f64 {
-        match c2 {
-            Candidate::Word { wid, .. } => wid.0 as f64,
-            _ => f64::INFINITY,
-        }
+        c2.wid.0 as f64
     }
 
     #[test]
@@ -395,7 +375,10 @@ mod test {
 
         assert_eq!(
             vec![Hypothesis {
-                candidates: vec![Candidate::None,],
+                candidates: vec![Candidate {
+                    wid: WordId::BOS,
+                    ..Default::default()
+                },],
                 cost: 0.0
             }],
             find_k_paths(1, &lattice, |_, _| 1.0)

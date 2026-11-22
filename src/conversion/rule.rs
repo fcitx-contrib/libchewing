@@ -2,7 +2,7 @@
 
 use bstr::ByteSlice;
 
-use crate::{conversion::Hypothesis, dictionary::StringTable, model::Candidate};
+use crate::{conversion::Hypothesis, dictionary::StringTable};
 
 /// Rule based filter
 #[derive(Debug)]
@@ -67,11 +67,7 @@ impl RuleFilter {
     fn to_surface(&self, hyp: &Hypothesis) -> Vec<String> {
         hyp.candidates
             .iter()
-            .map(|cand| match cand {
-                Candidate::None => String::new(),
-                Candidate::Word { wid, .. } => self.st.get_text(*wid).unwrap_or(String::new()),
-                Candidate::Grapheme { text, .. } => text.clone(),
-            })
+            .map(|cand| self.st.get_text(cand.wid).unwrap_or(String::new()))
             .collect::<String>()
             .as_bytes()
             .graphemes()

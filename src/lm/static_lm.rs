@@ -266,7 +266,7 @@ impl StaticLm {
             .get(wid.0 as usize)
             .map(|&q| self.inner.unigram_cb.unquantize(q))
             .unwrap_or(f64::NEG_INFINITY);
-        let floor = if matches!(wid.orig(), WordOrig::User) {
+        let floor = if matches!(wid.orig(), WordOrig::Runtime) {
             Self::USER_FLOOR
         } else {
             Self::UNIGRAM_FLOOR
