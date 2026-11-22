@@ -6,7 +6,7 @@ use crate::{
     conversion::word_lattice::{Edge, Lattice},
     dictionary::CompositeWord,
     lm::static_lm::StaticLm,
-    model::{Candidate, Span, WordId},
+    model::{Candidate, Span},
     user::HistoryDict,
 };
 
