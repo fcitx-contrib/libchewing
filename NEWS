@@ -30,6 +30,8 @@ What's New in libchewing 0.14.0 (unreleased)
   - editor: support new option `chewing.cycle_first_n_selects`. When combined
     with `chewing.space_is_select_key` it enables quick selecting first n
     candidates before switching to show full candidate window.
+  - editor: support new option `chewing.keep_invalid_zhuyin` to keep invalid
+    zhuyin in the pre-edit buffer.
   - editor: now typing Enter while composing bopomofo will directly output the
     bopomofo symbols.
   - editor: invalid spelling no longer clears the bopomofo buffer so user can

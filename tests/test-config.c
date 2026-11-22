@@ -57,6 +57,7 @@ void test_has_option()
         ,"chewing.cycle_first_n_selects"
         ,"chewing.conversion_engine"
         ,"chewing.enable_fullwidth_toggle_key"
+        ,"chewing.keep_invalid_zhuyin"
     };
 
     ctx = chewing_new();
@@ -176,6 +177,9 @@ void test_default_value_options()
 
     ok(chewing_config_get_int(ctx, "chewing.conversion_engine") == 1,
         "default chewing.fuzzy_search_mode shall be 1");
+
+    ok(chewing_config_get_int(ctx, "chewing.keep_invalid_zhuyin") == 0,
+        "default chewing.keep_invalid_zhuyin shall be 0");
 
     chewing_delete(ctx);
 }

@@ -1677,10 +1677,30 @@ void test_BellInvalidSpelling()
     ctx = chewing_new();
     start_testcase(ctx);
 
+    chewing_config_set_int(ctx, "chewing.keep_invalid_zhuyin", 1);
+
     type_keystroke_by_string(ctx, "cj.6i6<E>");
     ok_commit_buffer(ctx, "活");
 
     type_keystroke_by_string(ctx, "cu8 j <E>");
+    ok_commit_buffer(ctx, "花");
+
+    chewing_delete(ctx);
+}
+
+void test_ResetInvalidSpelling()
+{
+    ChewingContext *ctx;
+
+    ctx = chewing_new();
+    start_testcase(ctx);
+
+    chewing_config_set_int(ctx, "chewing.keep_invalid_zhuyin", 0);
+
+    type_keystroke_by_string(ctx, "cj.6cji6<E>");
+    ok_commit_buffer(ctx, "活");
+
+    type_keystroke_by_string(ctx, "cu8 cj8 <E>");
     ok_commit_buffer(ctx, "花");
 
     chewing_delete(ctx);
@@ -2871,6 +2891,7 @@ int main(int argc, char *argv[])
     test_SimpleEngine();
     test_Acknowledge();
     test_BellInvalidSpelling();
+    test_ResetInvalidSpelling();
     // test_BellCondition();
     test_conversion_rules();
 

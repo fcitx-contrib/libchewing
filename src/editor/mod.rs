@@ -100,6 +100,7 @@ pub struct EditorOptions {
     pub sort_candidates_by_frequency: bool,
     pub auto_snapshot_selections: bool,
     pub auto_wrap_cursor: bool,
+    pub keep_invalid_zhuyin: bool,
 }
 
 impl Default for EditorOptions {
@@ -124,6 +125,7 @@ impl Default for EditorOptions {
             sort_candidates_by_frequency: false,
             auto_snapshot_selections: false,
             auto_wrap_cursor: false,
+            keep_invalid_zhuyin: false,
         }
     }
 }
@@ -1755,7 +1757,12 @@ impl State for EnteringSyllable {
                                 self.start_entering()
                             }
                         } else {
-                            self.spin_bell()
+                            if shared.options.keep_invalid_zhuyin {
+                                self.spin_bell()
+                            } else {
+                                shared.syl.clear();
+                                self.start_entering()
+                            }
                         }
                     }
                     _ => self.spin_bell(),
