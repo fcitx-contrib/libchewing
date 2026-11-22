@@ -8,6 +8,7 @@ use anyhow::Result;
 use chewing::{
     dictionary::{StringTable, Trie},
     lm::StaticDict,
+    user::HistoryDict,
 };
 use scoped_error::ErrorExt;
 
@@ -24,11 +25,14 @@ pub(crate) fn run(args: flags::Dump) -> Result<()> {
         Box::new(stdout())
     };
     let sink = BufWriter::new(sink);
+    let st = StringTable::new();
     if let Ok(dict) = Trie::open(&args.path) {
         dump_trie_csv(sink, &dict)?;
     } else if let Ok(dict) = StaticDict::open(&args.path) {
         let st = open_string_table(args.static_words.as_ref());
         dump_dict_csv(sink, st, &dict)?;
+    } else if let Ok(hist) = HistoryDict::open(&args.path, st.clone()) {
+        dump_hist_csv(sink, st, &hist)?;
     }
     Ok(())
 }
@@ -70,6 +74,42 @@ fn dump_dict_csv(
             write!(sink, "{}", entry.wid)?;
         }
         writeln!(sink, ",{}", syllables)?;
+    }
+    Ok(())
+}
+
+fn dump_hist_csv(
+    mut sink: BufWriter<Box<dyn Write>>,
+    st: StringTable,
+    hist: &HistoryDict,
+) -> Result<()> {
+    writeln!(sink, "# ======== params ========")?;
+    let params = hist.params();
+    writeln!(sink, "# half_life = {}", params.half_life)?;
+    writeln!(sink, "# generation = {}", params.generation)?;
+    writeln!(sink, "# unigram_total = {}", params.unigram_total)?;
+    writeln!(
+        sink,
+        "# unigram_total_last_gen = {}",
+        params.unigram_total_last_gen
+    )?;
+    writeln!(sink, "# ======= unigrams ========")?;
+    for (syllables, entry) in hist.iter_uni() {
+        if let Some(txt) = st.get_text(entry.wid) {
+            writeln!(
+                sink,
+                "{},{},{},{}",
+                txt, syllables, entry.count, entry.last_gen
+            )?;
+        }
+    }
+    writeln!(sink, "# ======== bigrams ========")?;
+    for ((wid1, wid2), entry) in hist.iter_bi() {
+        if let Some(txt1) = st.get_text(*wid1)
+            && let Some(txt2) = st.get_text(*wid2)
+        {
+            writeln!(sink, "{} {},{},{}", txt1, txt2, entry.count, entry.last_gen)?;
+        }
     }
     Ok(())
 }

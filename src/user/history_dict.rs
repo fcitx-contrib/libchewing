@@ -14,7 +14,7 @@ use scoped_error::{bail, expect_error, impl_context_error};
 
 use crate::{
     bare::{BareDecoder, BareEncoder},
-    dictionary::{LookupStrategy, StringTable, TrieBuf},
+    dictionary::{LookupStrategy, StringTable, TrieBuf, TrieIter},
     model::WordId,
     zhuyin::{Syllable, SyllableVec},
 };
@@ -33,17 +33,36 @@ pub struct HistoryDict {
     bigram_totals: BTreeMap<WordId, (f64, u64)>,
 }
 
-#[derive(Debug, Clone, Copy)]
-struct UniEntry {
-    wid: WordId,
-    count: f32,
-    last_gen: u64,
+#[derive(Debug)]
+pub struct HistoryDictParam {
+    pub half_life: u32,
+    pub generation: u64,
+    pub unigram_total: f64,
+    pub unigram_total_last_gen: u64,
 }
 
 #[derive(Debug, Clone, Copy)]
-struct BiEntry {
-    count: f32,
-    last_gen: u64,
+pub struct UniEntry {
+    pub wid: WordId,
+    pub count: f32,
+    pub last_gen: u64,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct BiEntry {
+    pub count: f32,
+    pub last_gen: u64,
+}
+
+#[derive(Debug)]
+pub struct UniEntryIter<'a> {
+    inner: TrieIter<'a, UniEntry>,
+    pending: Option<(SyllableVec, &'a [UniEntry])>,
+}
+
+#[derive(Debug)]
+pub struct BiEntryIter<'a> {
+    inner: std::collections::btree_map::Iter<'a, (WordId, WordId), BiEntry>,
 }
 
 impl HistoryDict {
@@ -292,6 +311,25 @@ impl HistoryDict {
             Ok(())
         })
     }
+    pub fn params(&self) -> HistoryDictParam {
+        HistoryDictParam {
+            half_life: self.half_life,
+            generation: self.generation,
+            unigram_total: self.unigram_total,
+            unigram_total_last_gen: self.unigram_total_last_gen,
+        }
+    }
+    pub fn iter_uni(&self) -> UniEntryIter<'_> {
+        UniEntryIter {
+            inner: self.unigrams.iter(),
+            pending: None,
+        }
+    }
+    pub fn iter_bi(&self) -> BiEntryIter<'_> {
+        BiEntryIter {
+            inner: self.bigrams.iter(),
+        }
+    }
     pub(crate) fn new_gen(&mut self) -> u64 {
         self.generation += 1;
         self.generation
@@ -400,6 +438,32 @@ impl HistoryDict {
         let c_eff = effective_count(e.count, self.generation, e.last_gen, self.half_life) as f64;
         let t_eff = effective_count_f64(t, self.generation, t_lg, self.half_life);
         (c_eff / (t_eff + Self::BIGRAM_THRESHOLD)).log10()
+    }
+}
+
+impl Iterator for UniEntryIter<'_> {
+    type Item = (SyllableVec, UniEntry);
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.pending.is_none() {
+            self.pending = self.inner.next();
+        }
+        if let Some(pending) = self.pending {
+            let first = pending.1[0];
+            if pending.1.len() == 1 {
+                self.pending = None;
+            } else {
+                self.pending = Some((pending.0, &pending.1[1..]));
+            }
+            return Some((pending.0, first));
+        }
+        None
+    }
+}
+
+impl<'a> Iterator for BiEntryIter<'a> {
+    type Item = (&'a (WordId, WordId), &'a BiEntry);
+    fn next(&mut self) -> Option<Self::Item> {
+        self.inner.next()
     }
 }
 
