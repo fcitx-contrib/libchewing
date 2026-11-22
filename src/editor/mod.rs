@@ -1044,41 +1044,48 @@ impl SharedState {
     fn auto_learn(&mut self, intervals: &[Interval]) {
         let g = self.dict.history_dict.new_gen();
         let now = Instant::now();
-        let is_phrase = |it: &Interval| -> bool {
-            self.com.symbols()[it.src_span.to_range()]
-                .iter()
-                .all(|s| s.is_syllable())
-        };
         debug!("intervals {:?}", intervals);
         let selections = self.com.selections();
-        for subclause in intervals.chunk_by(|a, b| is_phrase(a) && is_phrase(b)) {
-            if !is_phrase(&subclause[0]) {
-                continue;
+        let get_syllables = |range: Range<usize>| {
+            if !self.com.symbols()[range.clone()]
+                .iter()
+                .all(|s| s.is_syllable())
+            {
+                return None;
             }
-            let iter = if self.options.auto_learn_new_words {
-                collect_new_words(subclause, self.com.symbols())
-            } else {
-                collect_words(subclause, self.com.symbols())
-            };
-            let mut prev: Option<(HistoryKind, String)> = None;
-            for (range, syllables, word) in iter {
-                let kind = if let Some(s) = selections
+            // SAFETY: checked all are syllables above
+            Some(
+                self.com.symbols()[range]
                     .iter()
-                    .find(|s| s.is_contained_by(range.start, range.end))
-                {
-                    match s.kind {
-                        SelectionKind::Auto => HistoryKind::Accept,
-                        SelectionKind::Manual => HistoryKind::Correct,
-                    }
-                } else {
-                    HistoryKind::Accept
-                };
-                // special case single interval correction
-                let uni_kind = if intervals.len() == 1 {
-                    kind
-                } else {
-                    HistoryKind::Accept
-                };
+                    .map(|s| s.to_syllable().unwrap())
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let iter = if self.options.auto_learn_new_words {
+            collect_new_words(intervals, self.com.symbols())
+        } else {
+            collect_words(intervals)
+        };
+        let mut prev: Option<(HistoryKind, String)> = None;
+        for (range, word) in iter {
+            let kind = if let Some(s) = selections
+                .iter()
+                .find(|s| s.is_contained_by(range.start, range.end))
+            {
+                match s.kind {
+                    SelectionKind::Auto => HistoryKind::Accept,
+                    SelectionKind::Manual => HistoryKind::Correct,
+                }
+            } else {
+                HistoryKind::Accept
+            };
+            // special case single interval correction
+            let uni_kind = if intervals.len() == 1 {
+                kind
+            } else {
+                HistoryKind::Accept
+            };
+            if let Some(syllables) = get_syllables(range) {
                 debug!(
                     "autolearn unigram {:?} as {} - {:?}",
                     &syllables, &word, uni_kind
@@ -1087,86 +1094,70 @@ impl SharedState {
                     .history_dict
                     .observe_unigram(g, &syllables, &word, uni_kind);
                 self.dict.session_dict.observe(now, &syllables, &word);
-                if let Some(prev) = prev {
-                    let bi_kind = if matches!(prev.0, HistoryKind::Correct) {
-                        HistoryKind::Correct
-                    } else {
-                        kind
-                    };
-                    debug!("autolearn bigram ({}, {}, {:?})", prev.1, word, bi_kind);
-                    self.dict
-                        .history_dict
-                        .observe_bigram(g, &prev.1, &word, bi_kind);
-                }
-                prev = Some((kind, word));
-                self.dirty_level += 1;
             }
+            if let Some(prev) = prev {
+                let bi_kind = if matches!(prev.0, HistoryKind::Correct) {
+                    HistoryKind::Correct
+                } else {
+                    kind
+                };
+                debug!("autolearn bigram ({}, {}, {:?})", prev.1, word, bi_kind);
+                self.dict
+                    .history_dict
+                    .observe_bigram(g, &prev.1, &word, bi_kind);
+            }
+            prev = Some((kind, word));
+            self.dirty_level += 1;
         }
     }
 }
 
-fn collect_words(
-    intervals: &[Interval],
-    symbols: &[Symbol],
-) -> Vec<(Range<usize>, Vec<Syllable>, String)> {
+fn collect_words(intervals: &[Interval]) -> Vec<(Range<usize>, String)> {
     let mut phrases = vec![];
     for interval in intervals {
-        let syllables = symbols[interval.start..interval.end]
-            .iter()
-            .map(|s| s.to_syllable().unwrap())
-            .collect();
         let pending = interval.text.clone().into_string();
         phrases.push((
             Range {
                 start: interval.start,
                 end: interval.end,
             },
-            syllables,
             pending,
         ))
     }
     phrases
 }
 
-fn collect_new_words(
-    intervals: &[Interval],
-    symbols: &[Symbol],
-) -> Vec<(Range<usize>, Vec<Syllable>, String)> {
+fn collect_new_words(intervals: &[Interval], symbols: &[Symbol]) -> Vec<(Range<usize>, String)> {
     let mut phrases = vec![];
-    let mut collect = |range, syllables, pending| {
-        if !phrases.iter().any(|(_, _, p)| p == &pending) {
-            phrases.push((range, syllables, pending))
+    let mut collect = |range, pending| {
+        if !phrases.iter().any(|(_, p)| p == &pending) {
+            phrases.push((range, pending))
         }
     };
-    for part in intervals.chunk_by(|a, b| a.len() == 1 && b.len() == 1) {
+    let is_phrase = |it: &Interval| -> bool {
+        symbols[it.src_span.to_range()]
+            .iter()
+            .all(|s| s.is_syllable())
+    };
+    for part in
+        intervals.chunk_by(|a, b| a.len() == 1 && b.len() == 1 && is_phrase(a) == is_phrase(b))
+    {
         if part.len() == 1 {
             let interval = &part[0];
-            let syllables = symbols[interval.start..interval.end]
-                .iter()
-                .map(|s| s.to_syllable().unwrap())
-                .collect();
             let pending = interval.text.clone().into_string();
             collect(
                 Range {
                     start: interval.start,
                     end: interval.end,
                 },
-                syllables,
                 pending,
             );
         } else {
+            // SAFETY: Check part len > 1
             let start = part[0].start;
             let end = part.last().unwrap().end;
-            let syllables = part
-                .iter()
-                .flat_map(|it| {
-                    symbols[it.start..it.end]
-                        .iter()
-                        .map(|s| s.to_syllable().unwrap())
-                })
-                .collect();
             let pending = part.iter().map(|it| it.text.deref()).collect();
-            collect(Range { start, end }, syllables, pending);
+            collect(Range { start, end }, pending);
         }
     }
     phrases
@@ -2799,30 +2790,9 @@ mod tests {
         let phrases = collect_new_words(&intervals, &symbols);
         assert_eq!(
             vec![
-                (
-                    0..2,
-                    vec![
-                        syl![bpmf::J, bpmf::I, bpmf::EN],
-                        syl![bpmf::T, bpmf::I, bpmf::AN],
-                    ],
-                    "今天".to_string()
-                ),
-                (
-                    2..4,
-                    vec![
-                        syl![bpmf::T, bpmf::I, bpmf::AN],
-                        syl![bpmf::Q, bpmf::I, bpmf::TONE4],
-                    ],
-                    "天氣".to_string()
-                ),
-                (
-                    4..6,
-                    vec![
-                        syl![bpmf::ZH, bpmf::EN],
-                        syl![bpmf::H, bpmf::AU, bpmf::TONE3],
-                    ],
-                    "真好".to_string()
-                ),
+                (0..2, "今天".to_string()),
+                (2..4, "天氣".to_string()),
+                (4..6, "真好".to_string()),
             ],
             phrases
         );
@@ -2868,31 +2838,9 @@ mod tests {
         let phrases = collect_new_words(&intervals, &symbols);
         assert_eq!(
             vec![
-                (
-                    0..2,
-                    vec![
-                        syl![bpmf::J, bpmf::I, bpmf::EN],
-                        syl![bpmf::T, bpmf::I, bpmf::AN],
-                    ],
-                    "今天".to_string()
-                ),
-                (
-                    2..4,
-                    vec![
-                        syl![bpmf::I, bpmf::EH, bpmf::TONE3],
-                        syl![bpmf::SH, bpmf::TONE4]
-                    ],
-                    "也是".to_string()
-                ),
-                (
-                    4..7,
-                    vec![
-                        syl![bpmf::H, bpmf::AU, bpmf::TONE3],
-                        syl![bpmf::T, bpmf::I, bpmf::AN],
-                        syl![bpmf::Q, bpmf::I, bpmf::TONE4],
-                    ],
-                    "好天氣".to_string()
-                ),
+                (0..2, "今天".to_string()),
+                (2..4, "也是".to_string()),
+                (4..7, "好天氣".to_string()),
             ],
             phrases
         );
@@ -2926,41 +2874,13 @@ mod tests {
                 text: "好天氣".into(),
             },
         ];
-        let symbols = [
-            Symbol::Syllable(syl![bpmf::J, bpmf::I, bpmf::EN]),
-            Symbol::Syllable(syl![bpmf::T, bpmf::I, bpmf::AN]),
-            Symbol::Syllable(syl![bpmf::I, bpmf::EH, bpmf::TONE3]),
-            Symbol::Syllable(syl![bpmf::SH, bpmf::TONE4]),
-            Symbol::Syllable(syl![bpmf::H, bpmf::AU, bpmf::TONE3]),
-            Symbol::Syllable(syl![bpmf::T, bpmf::I, bpmf::AN]),
-            Symbol::Syllable(syl![bpmf::Q, bpmf::I, bpmf::TONE4]),
-        ];
-        let phrases = collect_words(&intervals, &symbols);
+        let phrases = collect_words(&intervals);
         assert_eq!(
             vec![
-                (
-                    0..2,
-                    vec![
-                        syl![bpmf::J, bpmf::I, bpmf::EN],
-                        syl![bpmf::T, bpmf::I, bpmf::AN],
-                    ],
-                    "今天".to_string()
-                ),
-                (
-                    2..3,
-                    vec![syl![bpmf::I, bpmf::EH, bpmf::TONE3],],
-                    "也".to_string()
-                ),
-                (3..4, vec![syl![bpmf::SH, bpmf::TONE4]], "是".to_string()),
-                (
-                    4..7,
-                    vec![
-                        syl![bpmf::H, bpmf::AU, bpmf::TONE3],
-                        syl![bpmf::T, bpmf::I, bpmf::AN],
-                        syl![bpmf::Q, bpmf::I, bpmf::TONE4],
-                    ],
-                    "好天氣".to_string()
-                ),
+                (0..2, "今天".to_string()),
+                (2..3, "也".to_string()),
+                (3..4, "是".to_string()),
+                (4..7, "好天氣".to_string()),
             ],
             phrases
         );
