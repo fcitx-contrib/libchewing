@@ -6,7 +6,7 @@ use std::{
     path::Path,
 };
 
-use chewing::path;
+use chewing::SearchPath;
 
 #[cfg(target_family = "windows")]
 const SEARCH_PATH_SEP: char = ';';
@@ -29,7 +29,8 @@ pub unsafe extern "C" fn get_search_path(path: *mut c_char, path_len: usize) -> 
         let out = unsafe { slice::from_raw_parts_mut(path as *mut u8, bytes.len()) };
         out.copy_from_slice(bytes);
     } else {
-        let user_datadir = path::data_dir();
+        let sp = SearchPath::from_env();
+        let user_datadir = sp.user_datadir();
         if let Some(datadir) = user_datadir.as_ref().and_then(|p| p.to_str()) {
             let path_cstring = CString::new(format!("{datadir}:/usr/share/libchewing")).unwrap();
             let bytes = path_cstring.as_bytes_with_nul();

@@ -4,9 +4,8 @@ use bstr::ByteSlice;
 use log::trace;
 
 use crate::{
-    conversion::{Composition, Gap, Symbol},
-    dictionary::{CompositeDict, LookupStrategy, StringTable},
-    model::{Candidate, Span, WordId},
+    conversion::{Candidate, Composition, Gap, Span, Symbol},
+    dictionary::{CompositeDict, LookupStrategy, StringTable, WordId},
     zhuyin::{Syllable, SyllableVec},
 };
 
@@ -63,7 +62,7 @@ impl Lattice {
                         wid,
                         hist_prob: f64::NEG_INFINITY,
                         user_pref: None,
-                        span: Span {
+                        src: Span {
                             start: start as u8,
                             end: end as u8,
                         },
@@ -115,7 +114,7 @@ impl LatticeBuilder {
                 wid: self.string_table.intern(&sym),
                 hist_prob: f64::NEG_INFINITY,
                 user_pref: None,
-                span: Span {
+                src: Span {
                     start: start as u8,
                     end: (start + 1) as u8,
                 },
@@ -143,7 +142,7 @@ impl LatticeBuilder {
                     wid: selection.wid,
                     hist_prob: f64::NEG_INFINITY,
                     user_pref: None,
-                    span: Span {
+                    src: Span {
                         start: start as u8,
                         end: end as u8,
                     },

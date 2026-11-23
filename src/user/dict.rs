@@ -1,4 +1,4 @@
-//! User editable dictionary source
+//! User editable dictionary and preferences.
 
 use std::{
     borrow::Borrow,
@@ -13,29 +13,33 @@ use log::error;
 use scoped_error::{expect_error, impl_context_error};
 
 use crate::{
-    dictionary::{LookupStrategy, StringTable, TrieBuf, TrieIter},
-    model::WordId,
+    dictionary::{LookupStrategy, StringTable, TrieBuf, TrieIter, WordId},
     zhuyin::{Syllable, SyllableVec},
 };
 
-/// User provided dictionary
+/// User provided dictionary and preferences.
 #[derive(Debug)]
 pub struct UserDict {
     string_table: StringTable,
     records: TrieBuf<UserDictEntry>,
 }
 
+/// A single user dictionary entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UserDictEntry {
+    /// The [`WordId`] of the entry.
     pub wid: WordId,
+    /// User preference of the word [-100, 100].
     pub boost: i8,
 }
 
 impl UserDict {
+    /// Minimum deboosting of an entry.
     pub const MIN: i8 = -100;
+    /// Maximum boosting of an entry.
     pub const MAX: i8 = 100;
 
-    /// Returns an empty UserDict
+    /// Returns an empty UserDict.
     pub fn new(string_table: StringTable) -> UserDict {
         UserDict {
             string_table,
@@ -64,7 +68,7 @@ impl UserDict {
             Ok(UserDict::from_reader(reader, string_table)?)
         })
     }
-    /// Reads user dictionary from an IO stream
+    /// Reads user dictionary from an IO stream.
     pub fn from_reader<R: BufRead>(
         readr: R,
         string_table: StringTable,
@@ -105,7 +109,7 @@ impl UserDict {
             })
         })
     }
-    /// Writes the user dictionary to an IO stream
+    /// Writes the user dictionary to an IO stream.
     pub fn to_writer<W: Write>(&self, mut writer: W) -> Result<(), UserDictError> {
         expect_error("Unable to serialize the user dictionary", || {
             for (syllables, entries) in self.records.iter() {
@@ -126,9 +130,13 @@ impl UserDict {
             Ok(())
         })
     }
+    /// Converts `wid` to [String].
+    ///
+    /// This is a convenient method over [StringTable::get_text()].
     pub fn get_text(&self, wid: WordId) -> Option<String> {
         self.string_table.get_text(wid)
     }
+    /// Inserts a new word to the user dictionary with no preference.
     pub fn insert(&mut self, syllables: &[Syllable], word: &str) {
         let wid = self.string_table.intern(word);
         log::debug!("intern {} => {}", word, wid);
@@ -142,6 +150,7 @@ impl UserDict {
             None => word_entries.push(UserDictEntry { wid, boost: 0 }),
         }
     }
+    /// Boosts the user preference by `10`.
     pub fn boost(&mut self, syllables: &[Syllable], word: &str) {
         let wid = self.string_table.intern(word);
         let word_entries = self.records.get_or_insert_mut(&syllables);
@@ -151,6 +160,7 @@ impl UserDict {
             word_entries.push(UserDictEntry { wid, boost: 10 });
         }
     }
+    /// Deboosts the user preference by `10`.
     pub fn deboost(&mut self, syllables: &[Syllable], word: &str) {
         let wid = self.string_table.intern(word);
         let word_entries = self.records.get_or_insert_mut(&syllables);
@@ -160,6 +170,7 @@ impl UserDict {
             word_entries.push(UserDictEntry { wid, boost: -10 });
         }
     }
+    /// Removes the word from the user dictionary.
     pub fn remove(&mut self, syllables: &[Syllable], word: &str) {
         let wid = self.string_table.intern(word);
         let Some(word_entries) = self.records.get_mut(&syllables) else {
@@ -169,6 +180,7 @@ impl UserDict {
             word_entries.remove(pos);
         }
     }
+    /// Sets the user preference to [MIN](Self::MIN), which removes it from candidate list.
     pub fn ban(&mut self, syllables: &[Syllable], word: &str) {
         let wid = self.string_table.intern(word);
         let word_entries = self.records.get_or_insert_mut(&syllables);
@@ -181,6 +193,7 @@ impl UserDict {
             });
         }
     }
+    /// Finds banned words.
     pub fn lookup_banned(&self, syllables: &[Syllable], strategy: LookupStrategy) -> Vec<WordId> {
         self.records
             .lookup(syllables, strategy)
@@ -189,6 +202,7 @@ impl UserDict {
             .map(|e| e.wid)
             .collect()
     }
+    /// Finds words from `syllables`.
     pub fn lookup(&self, syllables: &[Syllable], strategy: LookupStrategy) -> Vec<(WordId, i8)> {
         self.records
             .lookup(syllables, strategy)
@@ -197,6 +211,7 @@ impl UserDict {
             .map(|e| (e.wid, e.boost))
             .collect()
     }
+    /// Returns an iterator that returns all user dictionary entries.
     pub fn iter(&self) -> UserDictIter<'_> {
         UserDictIter {
             inner: self.records.iter(),
@@ -234,8 +249,7 @@ impl_context_error!(pub UserDictError);
 #[cfg(test)]
 mod tests {
     use super::UserDict;
-    use crate::dictionary::{LookupStrategy, StringTable};
-    use crate::model::WordId;
+    use crate::dictionary::{LookupStrategy, StringTable, WordId};
     use crate::syl;
     use crate::user::dict::UserDictEntry;
     use crate::zhuyin::Bopomofo::*;

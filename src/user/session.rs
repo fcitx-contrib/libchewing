@@ -10,14 +10,13 @@ use std::{
 };
 
 use crate::{
-    dictionary::{LookupStrategy, StringTable, TrieBuf},
-    model::WordId,
+    dictionary::{LookupStrategy, StringTable, TrieBuf, WordId},
     zhuyin::{Syllable, SyllableVec},
 };
 
 /// Session-scoped recency layer.
 #[derive(Debug)]
-pub struct SessionHistoryDict {
+pub struct SessionHistory {
     string_table: StringTable,
     window: Duration,
     half_life: Duration,
@@ -27,6 +26,7 @@ pub struct SessionHistoryDict {
     by_time: VecDeque<Event>,
 }
 
+/// A single session entry.
 #[derive(Debug, Clone, Copy)]
 struct RecencyEntry {
     wid: WordId,
@@ -40,7 +40,7 @@ struct Event {
     wid: WordId,
 }
 
-impl SessionHistoryDict {
+impl SessionHistory {
     /// Rolling window during which an override stays in effect.
     pub const WINDOW: Duration = Duration::from_secs(3600);
     /// Half-life of an override's strength within the window.
@@ -57,8 +57,9 @@ impl SessionHistoryDict {
     /// Safety net against pathological growth.
     pub const MAX_EVENTS: usize = 100_000;
 
-    pub fn new(string_table: StringTable) -> SessionHistoryDict {
-        SessionHistoryDict {
+    /// Returns a new session history dict.
+    pub fn new(string_table: StringTable) -> SessionHistory {
+        SessionHistory {
             string_table,
             window: Self::WINDOW,
             half_life: Self::HALF_LIFE,
@@ -74,7 +75,7 @@ impl SessionHistoryDict {
     }
 
     /// Record that the user committed `word` for `syllables`.
-    pub(crate) fn observe(&mut self, now: Instant, syllables: &[Syllable], word: &str) {
+    pub fn observe(&mut self, now: Instant, syllables: &[Syllable], word: &str) {
         self.evict(now);
         let wid = self.string_table.intern(word);
         let Ok(key): Result<SyllableVec, _> = syllables.try_into() else {
@@ -93,7 +94,7 @@ impl SessionHistoryDict {
     /// Returns `(WordId, log10 bonus)` for every session entry under
     /// `syllables`. Add the bonus to the candidate's log10 score; a word with
     /// no session entry simply gets no bonus.
-    pub(crate) fn lookup(
+    pub fn lookup(
         &self,
         now: Instant,
         syllables: &[Syllable],
@@ -141,7 +142,7 @@ fn push_bonuses<'a, E>(
     let length_factor = if key_len >= 2 {
         1.0
     } else {
-        SessionHistoryDict::SINGLE_SYLLABLE_FACTOR
+        SessionHistory::SINGLE_SYLLABLE_FACTOR
     };
     let half_life = half_life.as_secs_f64();
     for (rank, e) in entries.enumerate() {
@@ -151,15 +152,15 @@ fn push_bonuses<'a, E>(
             continue;
         }
         let recency = (-age.as_secs_f64() / half_life).exp2();
-        let rank = SessionHistoryDict::RANK_DECAY.powi(rank as i32);
+        let rank = SessionHistory::RANK_DECAY.powi(rank as i32);
         out.push((
             e.wid,
-            SessionHistoryDict::BONUS_MAX * length_factor * rank * recency,
+            SessionHistory::BONUS_MAX * length_factor * rank * recency,
         ));
     }
 }
 
-impl SessionHistoryDict {
+impl SessionHistory {
     fn evict(&mut self, now: Instant) {
         while let Some(front) = self.by_time.front() {
             if now.saturating_duration_since(front.at) < self.window {
@@ -169,7 +170,7 @@ impl SessionHistoryDict {
             // Guard: skip if a newer observation of the same word replaced it.
             self.remove_event(&key, |e| e.wid == wid && e.at == at);
         }
-        while self.by_time.len() > SessionHistoryDict::MAX_EVENTS {
+        while self.by_time.len() > SessionHistory::MAX_EVENTS {
             let Event { key, wid, .. } = self.by_time.pop_front().expect("len() > 0");
             self.remove_event(&key, |e| e.wid == wid);
         }
@@ -202,54 +203,54 @@ mod tests {
     #[test]
     fn head_bonus_is_max_then_halves() {
         let st = StringTable::new();
-        let mut s = SessionHistoryDict::new(st);
+        let mut s = SessionHistory::new(st);
         let (key, now) = (key2(), Instant::now());
         s.observe(now, &key, "城市");
 
         let out = s.lookup(now, &key, LookupStrategy::Standard);
         assert_eq!(out.len(), 1);
-        assert!((out[0].1 - SessionHistoryDict::BONUS_MAX).abs() < 1e-9);
+        assert!((out[0].1 - SessionHistory::BONUS_MAX).abs() < 1e-9);
 
         let out = s.lookup(
-            now + SessionHistoryDict::HALF_LIFE,
+            now + SessionHistory::HALF_LIFE,
             &key,
             LookupStrategy::Standard,
         );
-        assert!((out[0].1 - SessionHistoryDict::BONUS_MAX / 2.0).abs() < 1e-6);
+        assert!((out[0].1 - SessionHistory::BONUS_MAX / 2.0).abs() < 1e-6);
     }
 
     #[test]
     fn expires_after_window() {
         let st = StringTable::new();
-        let mut s = SessionHistoryDict::new(st);
+        let mut s = SessionHistory::new(st);
         let (key, now) = (key2(), Instant::now());
         s.observe(now, &key, "城市");
 
-        let just_inside = now + SessionHistoryDict::WINDOW - Duration::from_secs(1);
+        let just_inside = now + SessionHistory::WINDOW - Duration::from_secs(1);
         assert_eq!(
             s.lookup(just_inside, &key, LookupStrategy::Standard).len(),
             1
         );
 
-        let outside = now + SessionHistoryDict::WINDOW + Duration::from_secs(1);
+        let outside = now + SessionHistory::WINDOW + Duration::from_secs(1);
         assert!(s.lookup(outside, &key, LookupStrategy::Standard).is_empty());
     }
 
     #[test]
     fn single_syllable_is_damped() {
         let st = StringTable::new();
-        let mut s = SessionHistoryDict::new(st);
+        let mut s = SessionHistory::new(st);
         let (key, now) = (key1(), Instant::now());
         s.observe(now, &key, "是");
         let out = s.lookup(now, &key, LookupStrategy::Standard);
-        let expected = SessionHistoryDict::BONUS_MAX * SessionHistoryDict::SINGLE_SYLLABLE_FACTOR;
+        let expected = SessionHistory::BONUS_MAX * SessionHistory::SINGLE_SYLLABLE_FACTOR;
         assert!((out[0].1 - expected).abs() < 1e-9);
     }
 
     #[test]
     fn most_recent_override_wins() {
         let st = StringTable::new();
-        let mut s = SessionHistoryDict::new(st.clone());
+        let mut s = SessionHistory::new(st.clone());
         let (key, now) = (key2(), Instant::now());
         s.observe(now, &key, "城市");
         s.observe(now + Duration::from_secs(60), &key, "程式");
@@ -265,7 +266,7 @@ mod tests {
     #[test]
     fn fuzzy_query_depth_must_match() {
         let st = StringTable::new();
-        let mut s = SessionHistoryDict::new(st);
+        let mut s = SessionHistory::new(st);
         let long = vec![
             syl![Bopomofo::C, Bopomofo::TONE4],
             syl![Bopomofo::SH, Bopomofo::TONE4],
@@ -281,13 +282,13 @@ mod tests {
     #[test]
     fn eviction_keeps_indexes_consistent() {
         let st = StringTable::new();
-        let mut s = SessionHistoryDict::new(st);
+        let mut s = SessionHistory::new(st);
         let (key, now) = (key2(), Instant::now());
         for i in 0..1000 {
             s.observe(now + Duration::from_secs(i), &key, &format!("字{i}"));
         }
         // Force an eviction pass far past the window.
-        let late = now + SessionHistoryDict::WINDOW * 3;
+        let late = now + SessionHistory::WINDOW * 3;
         s.observe(late, &key1(), "是");
 
         let entries: usize = s.by_syllables.iter().map(|(_, v)| v.len()).sum();
@@ -298,17 +299,14 @@ mod tests {
     #[test]
     fn fuzzy_matches_partial_syllables() {
         let st = StringTable::new();
-        let mut s = SessionHistoryDict::new(st.clone());
+        let mut s = SessionHistory::new(st.clone());
         let key = key2();
         let now = Instant::now();
         s.observe(now, &key, "城市");
 
         let partial = vec![syl![Bopomofo::C], syl![Bopomofo::SH]];
         let out = s.lookup(now, &partial, LookupStrategy::FuzzyPartialPrefix);
-        assert_eq!(
-            out,
-            vec![(st.intern("城市"), SessionHistoryDict::BONUS_MAX)]
-        );
+        assert_eq!(out, vec![(st.intern("城市"), SessionHistory::BONUS_MAX)]);
         assert!(s.lookup(now, &partial, LookupStrategy::Standard).is_empty());
     }
 }

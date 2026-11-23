@@ -12,10 +12,13 @@ use scoped_error::{Many, bail, expect_error, impl_context_error};
 
 use crate::{
     bare::{BareDecoder, BareEncoder},
-    model::{WordId, WordOrig},
+    dictionary::{WordId, WordOrig},
 };
 
-/// Fast and compact indexing of LF delimited strings
+/// Fast and compact indexing of interned strings.
+///
+/// This type implements shallow [Clone] so it can be cheaply shared between
+/// components.
 #[derive(Clone)]
 pub struct StringTable {
     inner_ro: Arc<StringTableInnerRo>,
@@ -58,7 +61,7 @@ impl Debug for StringTable {
 }
 
 impl StringTable {
-    /// Creates an empty StringTable
+    /// Creates an empty StringTable.
     pub fn new() -> StringTable {
         StringTable {
             inner_ro: Arc::new(StringTableInnerRo {
@@ -107,7 +110,7 @@ impl StringTable {
             Ok(builder.build())
         })
     }
-    /// Parses the buffer and constructs a StringTable
+    /// Parses the buffer and constructs a StringTable.
     pub fn from_reader<T>(reader: T) -> Result<StringTable, StringTableError>
     where
         T: Read,
@@ -167,12 +170,13 @@ impl StringTable {
             })
         })
     }
-    /// Returns the number of strings in the table
+    /// Returns the number of strings in the table.
     pub fn len(&self) -> usize {
         let ro = self.inner_ro.as_ref();
         let lock = self.inner_mut.read().expect("StringTable lock posioned");
         lock.vec.len() + ro.offset.len()
     }
+    /// Intern the string to the runtime string pool.
     pub fn intern(&self, word: &str) -> WordId {
         // check existing mapping
         if let Some(wid) = self.get_wid(word) {
@@ -184,6 +188,10 @@ impl StringTable {
         lock.map.insert(word.to_owned(), wid);
         WordId(wid)
     }
+    /// Converts the `word` to `WordId`, returns [None] when the word does not
+    /// exist in the string table.
+    ///
+    /// See [StringTable::intern()] for interning a string at runtime.
     pub fn get_wid(&self, word: &str) -> Option<WordId> {
         let ro = self.inner_ro.as_ref();
         if !ro.chd.is_empty() {
@@ -197,7 +205,8 @@ impl StringTable {
         let lock = self.inner_mut.read().expect("StringTable lock posioned");
         lock.map.get(word).map(|wid| WordId(*wid))
     }
-    /// Returns the index-th string in the table as &str
+    /// Returns the index-th string in the table as `&str`, returns [None] when
+    /// the word does not exist in the string table.
     pub fn get_text(&self, wid: WordId) -> Option<String> {
         match wid.orig() {
             WordOrig::Static => {
@@ -222,15 +231,18 @@ impl StringTable {
     }
 }
 
+/// Building a string table.
 #[derive(Debug)]
 pub struct StringTableBuilder {
     words: Vec<String>,
 }
 
 impl StringTableBuilder {
+    /// Creates a new builder.
     pub fn new() -> StringTableBuilder {
         Self { words: vec![] }
     }
+    /// Writes the string table to an IO stream.
     pub fn to_writer<T>(&self, writer: T) -> Result<(), StringTableError>
     where
         T: Write,
@@ -273,6 +285,7 @@ impl StringTableBuilder {
         })
     }
 
+    /// Builds a in-memory string table.
     pub fn build(self) -> StringTable {
         let mut buf = vec![];
         self.to_writer(&mut buf)
@@ -280,6 +293,7 @@ impl StringTableBuilder {
         StringTable::from_reader(buf.as_slice()).expect("Failed to build im-memory StringTable")
     }
 
+    /// Inserts a new string to the table.
     pub fn insert(&mut self, word: &str) {
         self.words.push(word.to_owned());
     }
@@ -439,7 +453,8 @@ impl_context_error!(pub StringTableError);
 #[cfg(test)]
 mod test {
     use super::StringTable;
-    use crate::{dictionary::StringTableBuilder, model::WordId};
+    use super::StringTableBuilder;
+    use super::WordId;
 
     #[test]
     fn empty_buffer() {

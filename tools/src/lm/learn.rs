@@ -6,7 +6,7 @@ use std::{
 };
 
 use anyhow::Result;
-use chewing::{dictionary::StringTable, model::WordId};
+use chewing::dictionary::{StringTable, WordId};
 
 type LocalCounts = (HashMap<WordId, u64>, HashMap<(WordId, WordId), u64>);
 

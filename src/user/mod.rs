@@ -1,13 +1,17 @@
 //! User history and dictionary.
 
-pub(crate) mod dict;
-pub(crate) mod history_dict;
-pub(crate) mod migrate;
-pub(crate) mod session;
+pub mod dict;
+pub mod history;
+pub mod migrate;
+pub mod session;
 
-pub use self::dict::{UserDict, UserDictError};
-pub use self::history_dict::{HistoryDict, HistoryDictError, HistoryKind};
-pub use self::migrate::MigrateV4Error;
+#[doc(inline)]
+pub use self::dict::UserDict;
+#[doc(inline)]
+pub use self::history::UserHistory;
+#[doc(inline)]
 pub use self::migrate::migrate_v3_to_v4;
+#[doc(inline)]
 pub use self::migrate::should_migrate_from_v3;
-pub use self::session::SessionHistoryDict;
+#[doc(inline)]
+pub use self::session::SessionHistory;

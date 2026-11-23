@@ -30,7 +30,7 @@ use crate::{
         RuleFilter, Selection, SelectionKind, SimpleEngine, Symbol, full_width_symbol_input,
         special_symbol_input,
     },
-    dictionary::{CompositeDict, LookupStrategy, StringTable},
+    dictionary::{CompositeDict, LookupStrategy, StringTable, WordId},
     editor::{action::Action, keybind::Keybinding},
     input::{
         KeyState, KeyboardEvent,
@@ -38,10 +38,9 @@ use crate::{
         keysym::*,
     },
     lm::{LoadMode, StaticDict, StaticLm},
-    model::WordId,
     path::SearchPath,
     user::{
-        HistoryDict, SessionHistoryDict, UserDict, history_dict::HistoryKind, migrate_v3_to_v4,
+        SessionHistory, UserDict, UserHistory, history::HistoryKind, migrate_v3_to_v4,
         should_migrate_from_v3,
     },
     zhuyin::Syllable,
@@ -267,7 +266,7 @@ impl Editor {
             let mut history_dict_path = sp.find_user_file("history_dict.bin");
             if history_dict_path.is_none() {
                 if let Some(path) = sp.user_file_path("history_dict.bin") {
-                    if let Err(err) = HistoryDict::init(path) {
+                    if let Err(err) = UserHistory::init(path) {
                         error!("{}", err.report());
                     }
                 }
@@ -275,17 +274,17 @@ impl Editor {
                 history_dict_path = sp.find_user_file("history_dict.bin");
             }
             let hist_dict = match history_dict_path {
-                Some(path) => match HistoryDict::open(&path, string_table.clone()) {
+                Some(path) => match UserHistory::open(&path, string_table.clone()) {
                     Ok(dict) => dict,
                     Err(err) => {
                         error!("{}", err.report());
-                        HistoryDict::new(string_table.clone())
+                        UserHistory::new(string_table.clone())
                     }
                 },
-                None => HistoryDict::new(string_table.clone()),
+                None => UserHistory::new(string_table.clone()),
             };
 
-            let session_dict = SessionHistoryDict::new(string_table.clone());
+            let session_dict = SessionHistory::new(string_table.clone());
 
             let composite_dict =
                 CompositeDict::new(static_dict, hist_dict, session_dict, user_dict);
@@ -787,7 +786,7 @@ impl Editor {
             if let Err(err) = self
                 .shared
                 .dict
-                .history_dict
+                .user_history
                 .to_writer(BufWriter::new(temp_file))
             {
                 error!("Unable to write user dict file: {err}");
@@ -962,8 +961,8 @@ impl SharedState {
 
             self.dict.user_dict.insert(syllables, phrase);
 
-            let new_gen = self.dict.history_dict.new_gen();
-            self.dict.history_dict.observe_unigram(
+            let new_gen = self.dict.user_history.new_gen();
+            self.dict.user_history.observe_unigram(
                 new_gen,
                 syllables,
                 phrase,
@@ -979,7 +978,7 @@ impl SharedState {
         } else {
             self.dict.user_dict.ban(syllables, phrase);
         }
-        self.dict.history_dict.remove(syllables, phrase);
+        self.dict.user_history.remove(syllables, phrase);
         self.dirty_level += 1;
         Ok(())
     }
@@ -1044,7 +1043,7 @@ impl SharedState {
         self.last_key_behavior = EditorKeyBehavior::Commit;
     }
     fn auto_learn(&mut self, intervals: &[Interval]) {
-        let g = self.dict.history_dict.new_gen();
+        let g = self.dict.user_history.new_gen();
         let now = Instant::now();
         debug!("intervals {:?}", intervals);
         let selections = self.com.selections();
@@ -1093,9 +1092,9 @@ impl SharedState {
                     &syllables, &word, uni_kind
                 );
                 self.dict
-                    .history_dict
+                    .user_history
                     .observe_unigram(g, &syllables, &word, uni_kind);
-                self.dict.session_dict.observe(now, &syllables, &word);
+                self.dict.session.observe(now, &syllables, &word);
             }
             if let Some(prev) = prev {
                 let bi_kind = if matches!(prev.0, HistoryKind::Correct) {
@@ -1105,7 +1104,7 @@ impl SharedState {
                 };
                 debug!("autolearn bigram ({}, {}, {:?})", prev.1, word, bi_kind);
                 self.dict
-                    .history_dict
+                    .user_history
                     .observe_bigram(g, &prev.1, &word, bi_kind);
             }
             prev = Some((kind, word));
@@ -1136,11 +1135,8 @@ fn collect_new_words(intervals: &[Interval], symbols: &[Symbol]) -> Vec<(Range<u
             phrases.push((range, pending))
         }
     };
-    let is_phrase = |it: &Interval| -> bool {
-        symbols[it.src_span.to_range()]
-            .iter()
-            .all(|s| s.is_syllable())
-    };
+    let is_phrase =
+        |it: &Interval| -> bool { symbols[it.src.to_range()].iter().all(|s| s.is_syllable()) };
     for part in
         intervals.chunk_by(|a, b| a.len() == 1 && b.len() == 1 && is_phrase(a) == is_phrase(b))
     {
@@ -1204,9 +1200,9 @@ impl Editor {
                 }
             }
             for interval in to_replace {
-                let src_len = interval.src_span.len();
-                let from = interval.src_span.start as usize;
-                let to = interval.src_span.end as usize;
+                let src_len = interval.src.len();
+                let from = interval.src.start as usize;
+                let to = interval.src.end as usize;
                 let symbols = interval
                     .text
                     .as_bytes()
@@ -2223,7 +2219,7 @@ pub struct EditorBuilder {
     string_table: StringTable,
     static_dict: StaticDict,
     user_dict: UserDict,
-    history_dict: HistoryDict,
+    history_dict: UserHistory,
     lm: StaticLm,
     abbrev: AbbrevTable,
     sym_sel: SymbolSelector,
@@ -2234,7 +2230,7 @@ impl EditorBuilder {
     pub fn new() -> Self {
         let string_table = StringTable::new();
         let user_dict = UserDict::new(string_table.clone());
-        let history_dict = HistoryDict::new(string_table.clone());
+        let history_dict = UserHistory::new(string_table.clone());
 
         Self {
             string_table,
@@ -2263,7 +2259,7 @@ impl EditorBuilder {
         self
     }
 
-    pub fn history_dict(mut self, d: HistoryDict) -> Self {
+    pub fn history_dict(mut self, d: UserHistory) -> Self {
         self.history_dict = d;
         self
     }
@@ -2284,7 +2280,7 @@ impl EditorBuilder {
     }
 
     pub fn build(self) -> Editor {
-        let session_dict = SessionHistoryDict::new(self.string_table.clone());
+        let session_dict = SessionHistory::new(self.string_table.clone());
 
         let dict = CompositeDict::new(
             self.static_dict.clone(),
@@ -2330,16 +2326,16 @@ impl_context_error!(pub NewEditorError);
 #[cfg(test)]
 mod tests {
     use super::collect_new_words;
+    use crate::conversion::Span;
     use crate::dictionary::LookupStrategy;
     use crate::dictionary::StringTable;
     use crate::dictionary::StringTableBuilder;
+    use crate::dictionary::WordVariant;
     use crate::editor::SymbolSelector;
     use crate::editor::collect_words;
     use crate::editor::{EditorBuilder, LanguageMode};
     use crate::lm::StaticDictBuilder;
     use crate::lm::StaticDictEntry;
-    use crate::model::Span;
-    use crate::model::WordVariant;
     use crate::user::UserDict;
     use crate::{
         conversion::{Interval, Symbol},
@@ -2768,19 +2764,19 @@ mod tests {
     fn collect_new_phrases_with_no_break_word() {
         let intervals = [
             Interval {
-                src_span: Span { start: 0, end: 2 },
+                src: Span { start: 0, end: 2 },
                 start: 0,
                 end: 2,
                 text: "今天".into(),
             },
             Interval {
-                src_span: Span { start: 2, end: 4 },
+                src: Span { start: 2, end: 4 },
                 start: 2,
                 end: 4,
                 text: "天氣".into(),
             },
             Interval {
-                src_span: Span { start: 4, end: 6 },
+                src: Span { start: 4, end: 6 },
                 start: 4,
                 end: 6,
                 text: "真好".into(),
@@ -2809,25 +2805,25 @@ mod tests {
     fn collect_new_phrases_with_break_word() {
         let intervals = [
             Interval {
-                src_span: Span { start: 0, end: 2 },
+                src: Span { start: 0, end: 2 },
                 start: 0,
                 end: 2,
                 text: "今天".into(),
             },
             Interval {
-                src_span: Span { start: 2, end: 3 },
+                src: Span { start: 2, end: 3 },
                 start: 2,
                 end: 3,
                 text: "也".into(),
             },
             Interval {
-                src_span: Span { start: 3, end: 4 },
+                src: Span { start: 3, end: 4 },
                 start: 3,
                 end: 4,
                 text: "是".into(),
             },
             Interval {
-                src_span: Span { start: 4, end: 7 },
+                src: Span { start: 4, end: 7 },
                 start: 4,
                 end: 7,
                 text: "好天氣".into(),
@@ -2857,25 +2853,25 @@ mod tests {
     fn collect_words_test() {
         let intervals = [
             Interval {
-                src_span: Span { start: 0, end: 2 },
+                src: Span { start: 0, end: 2 },
                 start: 0,
                 end: 2,
                 text: "今天".into(),
             },
             Interval {
-                src_span: Span { start: 2, end: 3 },
+                src: Span { start: 2, end: 3 },
                 start: 2,
                 end: 3,
                 text: "也".into(),
             },
             Interval {
-                src_span: Span { start: 3, end: 4 },
+                src: Span { start: 3, end: 4 },
                 start: 3,
                 end: 4,
                 text: "是".into(),
             },
             Interval {
-                src_span: Span { start: 4, end: 7 },
+                src: Span { start: 4, end: 7 },
                 start: 4,
                 end: 7,
                 text: "好天氣".into(),

@@ -4,9 +4,8 @@ use scoped_error::{bail, expect_error};
 
 use crate::{
     conversion::{Composition, DecoderCtx, Gap},
-    dictionary::{CompositeDict, LookupStrategy},
+    dictionary::{CompositeDict, LookupStrategy, WordId},
     editor::{ConversionEngineKind, EditorError, SharedState},
-    model::WordId,
     zhuyin::Syllable,
 };
 
@@ -259,7 +258,7 @@ impl PhraseSelector {
         if editor.options.sort_candidates_by_frequency {
             candidates = editor.decoder.rank(
                 DecoderCtx {
-                    hist: &editor.dict.history_dict,
+                    hist: &editor.dict.user_history,
                 },
                 candidates,
             );
@@ -276,7 +275,7 @@ mod tests {
         dictionary::{CompositeDict, LookupStrategy, StringTable},
         lm::StaticDict,
         syl,
-        user::{HistoryDict, SessionHistoryDict, UserDict},
+        user::{SessionHistory, UserDict, UserHistory},
         zhuyin::Bopomofo::*,
     };
 
@@ -284,8 +283,8 @@ mod tests {
         let string_table = StringTable::new();
         CompositeDict::new(
             StaticDict::new(),
-            HistoryDict::new(string_table.clone()),
-            SessionHistoryDict::new(string_table),
+            UserHistory::new(string_table.clone()),
+            SessionHistory::new(string_table),
             user_dict,
         )
     }

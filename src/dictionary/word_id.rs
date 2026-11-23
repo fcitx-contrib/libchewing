@@ -1,9 +1,5 @@
-//! Common types shared by all components
-
-use std::{
-    fmt::Display,
-    ops::{Deref, Range},
-};
+use std::fmt::Display;
+use std::ops::Deref;
 
 /// Locally unique id for a word
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord)]
@@ -76,52 +72,4 @@ pub enum WordVariant {
     Secondary,
     /// Is uncommon
     Uncommon,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Span {
-    pub start: u8,
-    pub end: u8,
-}
-
-impl Span {
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-    pub fn len(&self) -> usize {
-        (self.end - self.start) as usize
-    }
-    pub fn to_range(&self) -> Range<usize> {
-        (self.start as usize)..(self.end as usize)
-    }
-}
-
-/// A possible intepretation of the input state.
-#[derive(Debug, Clone, Default)]
-pub struct Candidate {
-    pub wid: WordId,
-    pub hist_prob: f64,
-    pub user_pref: Option<i8>,
-    pub span: Span,
-}
-
-impl PartialEq for Candidate {
-    fn eq(&self, other: &Self) -> bool {
-        self.wid == other.wid
-    }
-}
-
-impl Candidate {
-    pub(crate) fn beginning() -> Candidate {
-        Candidate {
-            wid: WordId::BOS,
-            ..Default::default()
-        }
-    }
-    pub(crate) fn unknown() -> Candidate {
-        Candidate {
-            wid: WordId::UNKNOWN,
-            ..Default::default()
-        }
-    }
 }

@@ -34,6 +34,8 @@ fn file_exists(path: &Path) -> bool {
     }
 }
 
+/// Provides methods to query system paths or find chewing dictionary files
+/// based on platform conventions.
 #[derive(Debug)]
 pub struct SearchPath {
     user_datadir: Option<PathBuf>,
@@ -41,6 +43,14 @@ pub struct SearchPath {
 }
 
 impl SearchPath {
+    /// Returns the default `SearchPath` initialized from optional environment
+    /// variables.
+    ///
+    /// # Environment
+    /// - `CHEWING_PATH`: comma `:` separated path (`;` on Windows). The default
+    /// value is platform dependent and configurable on compile time by setting the
+    /// `CHEWING_DATADIR` compile time environment variable.
+    /// - `CHEWING_USER_PATH`: a single path to the user data directory.
     pub fn from_env() -> SearchPath {
         let chewing_path = env::var("CHEWING_PATH");
         let sys_path = if let Ok(chewing_path) = chewing_path {
@@ -53,6 +63,15 @@ impl SearchPath {
         Self::from_system_path_and_env(&sys_path)
     }
 
+    /// Returns a `SearchPath` initialized from environment variables and
+    /// overrides the default system search path.
+    ///
+    /// # Parameters
+    /// - `sys_path`: comma `:` separated path (`;` on Windows). This overrides
+    /// the default system search path. `CHEWING_PATH` is not used.
+    ///
+    /// # Environment
+    /// - `CHEWING_USER_PATH`: a single path to the user data directory.
     pub fn from_system_path_and_env(sys_path: &str) -> SearchPath {
         let mut paths = vec![];
         let user_datadir = data_dir();
@@ -70,6 +89,16 @@ impl SearchPath {
         }
     }
 
+    /// Returns a `SearchPath` initialized from environment variables and
+    /// overrides the default user data directory.
+    ///
+    /// # Parameters
+    /// - `user_path`: a single path to the user data directory.
+    ///
+    /// # Environment
+    /// - `CHEWING_PATH`: comma `:` separated path (`;` on Windows). The default
+    /// value is platform dependent and configurable on compile time by setting the
+    /// `CHEWING_DATADIR` compile time environment variable.
     pub fn from_user_path_and_env(user_path: &str) -> SearchPath {
         let chewing_path = env::var("CHEWING_PATH");
         let sys_path = if let Ok(chewing_path) = chewing_path {
@@ -82,6 +111,12 @@ impl SearchPath {
         Self::from_system_path_and_user_path(&sys_path, user_path)
     }
 
+    /// Returns a `SearchPath` initialized from parameters.
+    ///
+    /// # Parameters
+    /// - `sys_path`: comma `:` separated path (`;` on Windows). This overrides
+    /// the default system search path. `CHEWING_PATH` is not used.
+    /// - `user_path`: a single path to the user data directory.
     pub fn from_system_path_and_user_path(sys_path: &str, user_path: &str) -> SearchPath {
         let mut paths = vec![];
         let user_datadir = PathBuf::from(user_path);
@@ -97,10 +132,32 @@ impl SearchPath {
         }
     }
 
+    /// Returns the path to the user's default chewing data directory.
+    ///
+    /// The returned value depends on the operating system and is either a
+    /// Some, containing a value from the following table, or a None.
+    ///
+    /// |Platform | Base                                     | Example                                                     |
+    /// | ------- | ---------------------------------------- | ------------------------------------------------------------|
+    /// | Linux   | `$XDG_DATA_HOME` or `$HOME`/.local/share | /home/alice/.local/share/chewing                            |
+    /// | macOS   | `$HOME`/Library/Application Support      | /Users/Alice/Library/Application Support/im.chewing.Chewing |
+    /// | Windows | `{FOLDERID_RoamingAppData}`              | C:\Users\Alice\AppData\Roaming\chewing\Chewing\data         |
+    ///
+    /// Legacy path is automatically detected and used
+    ///
+    /// |Platform | Base           | Example                            |
+    /// | ------- | -------------- | --------------------- ------------ |
+    /// | Linux   | `$HOME`        | /home/alice/.chewing               |
+    /// | macOS   | /Library       | /Library/ChewingOSX                |
+    /// | Windows | `$USERPROFILE` | C:\Users\Alice\ChewingTextService  |
+    ///
+    /// Users can set the `CHEWING_USER_PATH` environment variable to
+    /// override the default path.
     pub fn user_datadir(&self) -> Option<&Path> {
         self.user_datadir.as_ref().map(|pb| pb.as_ref())
     }
 
+    /// Finds a single file with name from user data directory and the search path.
     pub fn find_file(&self, name: &str) -> Option<PathBuf> {
         for prefix in &self.paths {
             debug!("Search files in {}", prefix.display());
@@ -117,6 +174,7 @@ impl SearchPath {
         None
     }
 
+    /// Finds a single file with name from the user data directory.
     pub fn find_user_file(&self, name: &str) -> Option<PathBuf> {
         let file_path = self.user_file_path(name)?;
         if file_path.is_file() && file_path.ends_with(name) {
@@ -126,39 +184,27 @@ impl SearchPath {
         None
     }
 
+    /// Returns the path of a user data file that would be created based on the
+    /// configured base user data directory.
+    ///
+    /// This can be used to determine the file path for to be initialized user
+    /// data file.
     pub fn user_file_path(&self, name: &str) -> Option<PathBuf> {
         let versioned_path = self.user_versioned_path()?;
         Some(versioned_path.join(name))
     }
 
+    /// Returns the path of versioned base user data directory.
+    ///
+    /// This can be used to determine the file path for to be initialized user
+    /// data file.
     pub fn user_versioned_path(&self) -> Option<PathBuf> {
         let prefix = self.user_datadir.as_ref()?;
         Some(prefix.join(CURRENT_VERSION_PREFIX))
     }
 }
 
-/// Returns the path to the user's default chewing data directory.
-///
-/// The returned value depends on the operating system and is either a
-/// Some, containing a value from the following table, or a None.
-///
-/// |Platform | Base                                     | Example                                                     |
-/// | ------- | ---------------------------------------- | ------------------------------------------------------------|
-/// | Linux   | `$XDG_DATA_HOME` or `$HOME`/.local/share | /home/alice/.local/share/chewing                            |
-/// | macOS   | `$HOME`/Library/Application Support      | /Users/Alice/Library/Application Support/im.chewing.Chewing |
-/// | Windows | `{FOLDERID_RoamingAppData}`              | C:\Users\Alice\AppData\Roaming\chewing\Chewing\data         |
-///
-/// Legacy path is automatically detected and used
-///
-/// |Platform | Base           | Example                            |
-/// | ------- | -------------- | --------------------- ------------ |
-/// | Linux   | `$HOME`        | /home/alice/.chewing               |
-/// | macOS   | /Library       | /Library/ChewingOSX                |
-/// | Windows | `$USERPROFILE` | C:\Users\Alice\ChewingTextService  |
-///
-/// Users can set the `CHEWING_USER_PATH` environment variable to
-/// override the default path.
-pub fn data_dir() -> Option<PathBuf> {
+fn data_dir() -> Option<PathBuf> {
     debug!("Query user data path...");
     if let Ok(path) = env::var("CHEWING_USER_PATH") {
         debug!("Found CHEWING_USER_PATH: {}", path);

@@ -26,8 +26,8 @@
 //! keystrokes to Zhuyin/Bopomofo and then to Chinese characters. The state
 //! machine powering the input method can detect the current input context and
 //! translate the input to symbols, latin characters, or Chinese characters. The
-//! Editor also has an option that is enabled by default to auto-learn new
-//! phrases from users' input to provide more personalized intelligence.
+//! Editor also has an option that is enabled by default to auto-learn from users'
+//! input to provide more personalized intelligence.
 //!
 //! ```rust,no_run
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -54,10 +54,10 @@
 //!
 //! Chewing requires dictionary files at runtime. By default
 //! [SearchPath](`crate::path::SearchPath`) will search
-//! dictionaries from pre-configured system paths. See the [path] module level
-//! document for the search order.
+//! dictionaries from pre-configured system paths.
 //!
-//! `chewing-cli` can be used to compile the dictionary files.
+//! [`chewing-cli`](https://crates.io/crates/chewing-cli) can be used to compile
+//! the dictionary files.
 
 mod bare;
 pub mod conversion;
@@ -65,7 +65,8 @@ pub mod dictionary;
 pub mod editor;
 pub mod input;
 pub mod lm;
-pub mod model;
-pub mod path;
+mod path;
 pub mod user;
 pub mod zhuyin;
+
+pub use path::SearchPath;

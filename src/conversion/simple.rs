@@ -1,7 +1,6 @@
 use crate::{
-    conversion::{Composition, ConversionEngine, ConvertCtx, Interval, Outcome},
+    conversion::{Composition, ConversionEngine, ConvertCtx, Interval, Outcome, Span},
     dictionary::LookupStrategy,
-    model::Span,
 };
 
 /// Simple engine does not perform any intelligent conversion.
@@ -22,7 +21,7 @@ impl ConversionEngine for SimpleEngine {
             }
             if sym.is_char() {
                 intervals.push(Interval {
-                    src_span: Span {
+                    src: Span {
                         start: i as u8,
                         end: (i + 1) as u8,
                     },
@@ -46,7 +45,7 @@ impl ConversionEngine for SimpleEngine {
                     },
                 );
                 intervals.push(Interval {
-                    src_span: Span {
+                    src: Span {
                         start: i as u8,
                         end: (i + 1) as u8,
                     },
@@ -59,7 +58,7 @@ impl ConversionEngine for SimpleEngine {
         intervals.extend(comp.selections().into_iter().filter_map(|s| {
             if let Some(text) = ctx.string_table.get_text(s.wid) {
                 Some(Interval {
-                    src_span: Span {
+                    src: Span {
                         start: s.start as u8,
                         end: s.end as u8,
                     },
@@ -83,12 +82,11 @@ impl ConversionEngine for SimpleEngine {
 mod tests {
     use super::SimpleEngine;
     use crate::{
-        conversion::{Composition, ConversionEngine, ConvertCtx, Interval, Outcome, Symbol},
+        conversion::{Composition, ConversionEngine, ConvertCtx, Interval, Outcome, Span, Symbol},
         dictionary::{CompositeDict, StringTable},
         lm::StaticDict,
-        model::Span,
         syl,
-        user::{HistoryDict, SessionHistoryDict, UserDict},
+        user::{UserHistory, SessionHistory, UserDict},
         zhuyin::Bopomofo::*,
     };
 
@@ -121,8 +119,8 @@ mod tests {
 
         CompositeDict::new(
             StaticDict::new(),
-            HistoryDict::new(string_table.clone()),
-            SessionHistoryDict::new(string_table),
+            UserHistory::new(string_table.clone()),
+            SessionHistory::new(string_table),
             user_dict,
         )
     }
@@ -151,37 +149,37 @@ mod tests {
             vec![Outcome {
                 intervals: vec![
                     Interval {
-                        src_span: Span { start: 0, end: 1 },
+                        src: Span { start: 0, end: 1 },
                         start: 0,
                         end: 1,
                         text: "國".into()
                     },
                     Interval {
-                        src_span: Span { start: 1, end: 2 },
+                        src: Span { start: 1, end: 2 },
                         start: 1,
                         end: 2,
                         text: "民".into()
                     },
                     Interval {
-                        src_span: Span { start: 2, end: 3 },
+                        src: Span { start: 2, end: 3 },
                         start: 2,
                         end: 3,
                         text: "大".into()
                     },
                     Interval {
-                        src_span: Span { start: 3, end: 4 },
+                        src: Span { start: 3, end: 4 },
                         start: 3,
                         end: 4,
                         text: "會".into()
                     },
                     Interval {
-                        src_span: Span { start: 4, end: 5 },
+                        src: Span { start: 4, end: 5 },
                         start: 4,
                         end: 5,
                         text: "代".into()
                     },
                     Interval {
-                        src_span: Span { start: 5, end: 6 },
+                        src: Span { start: 5, end: 6 },
                         start: 5,
                         end: 6,
                         text: "表".into()

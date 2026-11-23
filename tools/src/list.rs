@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use crate::flags::List;
 
-use chewing::path::SearchPath;
+use chewing::SearchPath;
 use scoped_error::{Error, expect_error};
 
 pub(crate) fn run(args: List) -> Result<(), Error> {

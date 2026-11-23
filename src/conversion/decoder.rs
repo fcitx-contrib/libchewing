@@ -3,11 +3,13 @@
 use std::cmp::Ordering;
 
 use crate::{
-    conversion::word_lattice::{Edge, Lattice},
-    dictionary::CompositeWord,
+    conversion::{
+        Candidate, Span,
+        word_lattice::{Edge, Lattice},
+    },
+    dictionary::CompositeEntry,
     lm::static_lm::StaticLm,
-    model::{Candidate, Span},
-    user::HistoryDict,
+    user::UserHistory,
 };
 
 /// Converts word lattice to possible sentence hypotheses.
@@ -30,7 +32,7 @@ pub struct Decoder {
 
 #[derive(Debug, Clone, Copy)]
 pub struct DecoderCtx<'a> {
-    pub hist: &'a HistoryDict,
+    pub hist: &'a UserHistory,
 }
 
 /// A possible sentence output.
@@ -96,7 +98,11 @@ impl Decoder {
     /// # Returns
     ///
     /// Candidates sorted from most likely to least likely.
-    pub fn rank(&self, ctx: DecoderCtx<'_>, candidates: Vec<CompositeWord>) -> Vec<CompositeWord> {
+    pub fn rank(
+        &self,
+        ctx: DecoderCtx<'_>,
+        candidates: Vec<CompositeEntry>,
+    ) -> Vec<CompositeEntry> {
         let span = Span::default();
         let mut ranked: Vec<_> = candidates
             .iter()
@@ -211,7 +217,7 @@ fn get_keep_list<'a>(
     layer: &'a mut Vec<(Candidate, Vec<KEntry>)>,
     surface: &Candidate,
 ) -> &'a mut Vec<KEntry> {
-    if let Some(i) = layer.iter().position(|(s, _)| s == surface) {
+    if let Some(i) = layer.iter().position(|(s, _)| s.wid == surface.wid) {
         &mut layer[i].1
     } else {
         layer.push((surface.clone(), vec![]));
@@ -280,8 +286,10 @@ impl Ord for OrderedF64 {
 #[cfg(test)]
 mod test {
     use crate::{
-        conversion::{Hypothesis, Lattice, decoder::find_k_paths, word_lattice::Edge},
-        model::{Candidate, Span, WordId},
+        conversion::{
+            Candidate, Hypothesis, Lattice, Span, decoder::find_k_paths, word_lattice::Edge,
+        },
+        dictionary::WordId,
     };
 
     fn word(wid: u32) -> Candidate {
@@ -289,7 +297,7 @@ mod test {
             wid: WordId(wid),
             hist_prob: 0.0,
             user_pref: None,
-            span: Span::default(),
+            src: Span::default(),
         }
     }
 

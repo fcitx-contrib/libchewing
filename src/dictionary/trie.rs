@@ -83,6 +83,10 @@ impl TrieLeafView<'_> {
 /// [Trie]: https://en.m.wikipedia.org/wiki/Trie
 /// [DER]: https://en.m.wikipedia.org/wiki/X.690#DER_encoding
 #[derive(Debug, Clone)]
+#[deprecated(
+    since = "0.14.0",
+    note = "only use this for reading v3 dictionary format"
+)]
 pub struct Trie {
     path: Option<PathBuf>,
     index: Box<[u8]>,
@@ -146,6 +150,10 @@ impl Trie {
 /// Options and flags which can be used to configure how a trie dictionary is
 /// opened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[deprecated(
+    since = "0.14.0",
+    note = "only use this for reading v3 dictionary format"
+)]
 pub struct TrieOpenOptions {
     fuzzy_search: bool,
 }

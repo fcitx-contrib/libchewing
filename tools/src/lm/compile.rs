@@ -5,7 +5,10 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use chewing::{dictionary::StringTable, lm::StaticLmCompiler, model::WordId};
+use chewing::{
+    dictionary::{StringTable, WordId},
+    lm::StaticLmCompiler,
+};
 
 enum ArpaSection {
     Begin,

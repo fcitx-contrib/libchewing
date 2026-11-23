@@ -4,10 +4,7 @@ use bstr::ByteSlice;
 use log::{Level, debug, log_enabled};
 
 use super::{Composition, ConversionEngine, ConvertCtx, Gap, Interval, Outcome};
-use crate::{
-    conversion::{Decoder, DecoderCtx, LatticeBuilder, rule::RuleFilter},
-    model::Span,
-};
+use crate::conversion::{Decoder, DecoderCtx, LatticeBuilder, Span, rule::RuleFilter};
 
 /// The default Chewing conversion method.
 #[derive(Debug)]
@@ -27,7 +24,7 @@ impl ConversionEngine for ChewingEngine {
         let lattice = self.word_lattice_builder.build_lattice(ctx.dict, com);
         let first_pass = self.decoder.decoden(
             DecoderCtx {
-                hist: &ctx.dict.history_dict,
+                hist: &ctx.dict.user_history,
             },
             lattice,
             Self::MAX_RECALL,
@@ -50,11 +47,11 @@ impl ConversionEngine for ChewingEngine {
                             .unwrap_or("<unk>".into())
                             .to_string()
                             .into_boxed_str();
-                        (cand.span, text)
+                        (cand.src, text)
                     })
                     .map(|(src_span, text)| {
                         let int = Interval {
-                            src_span,
+                            src: src_span,
                             start: cursor,
                             end: cursor + text.as_bytes().graphemes().count(),
                             text,
@@ -85,9 +82,9 @@ fn glue_fn(com: &Composition, mut acc: Vec<Interval>, interval: Interval) -> Vec
         let mut phrase = last.text.into_string();
         phrase.push_str(&interval.text);
         acc.push(Interval {
-            src_span: Span {
-                start: last.src_span.start,
-                end: interval.src_span.end,
+            src: Span {
+                start: last.src.start,
+                end: interval.src.end,
             },
             start: last.start,
             end: interval.end,
@@ -104,13 +101,12 @@ mod tests {
     use crate::{
         conversion::{
             ChewingEngine, Composition, ConversionEngine, ConvertCtx, Decoder, Gap, Interval,
-            LatticeBuilder, Selection, SelectionKind, Symbol, rule::RuleFilter,
+            LatticeBuilder, Selection, SelectionKind, Span, Symbol, rule::RuleFilter,
         },
         dictionary::{CompositeDict, LookupStrategy, StringTable},
         lm::{StaticDict, StaticLm},
-        model::Span,
         syl,
-        user::{HistoryDict, SessionHistoryDict, UserDict},
+        user::{SessionHistory, UserDict, UserHistory},
         zhuyin::Bopomofo::*,
     };
 
@@ -143,8 +139,8 @@ mod tests {
 
         CompositeDict::new(
             StaticDict::new(),
-            HistoryDict::new(string_table.clone()),
-            SessionHistoryDict::new(string_table),
+            UserHistory::new(string_table.clone()),
+            SessionHistory::new(string_table),
             user_dict,
         )
     }
@@ -184,19 +180,19 @@ mod tests {
         assert_eq!(
             vec![
                 Interval {
-                    src_span: Span { start: 0, end: 2 },
+                    src: Span { start: 0, end: 2 },
                     start: 0,
                     end: 2,
                     text: "國民".into()
                 },
                 Interval {
-                    src_span: Span { start: 2, end: 4 },
+                    src: Span { start: 2, end: 4 },
                     start: 2,
                     end: 4,
                     text: "大會".into()
                 },
                 Interval {
-                    src_span: Span { start: 4, end: 6 },
+                    src: Span { start: 4, end: 6 },
                     start: 4,
                     end: 6,
                     text: "代表".into()
@@ -243,31 +239,31 @@ mod tests {
         assert_eq!(
             vec![
                 Interval {
-                    src_span: Span { start: 0, end: 1 },
+                    src: Span { start: 0, end: 1 },
                     start: 0,
                     end: 1,
                     text: "國".into()
                 },
                 Interval {
-                    src_span: Span { start: 1, end: 2 },
+                    src: Span { start: 1, end: 2 },
                     start: 1,
                     end: 2,
                     text: "民".into()
                 },
                 Interval {
-                    src_span: Span { start: 2, end: 4 },
+                    src: Span { start: 2, end: 4 },
                     start: 2,
                     end: 4,
                     text: "大會".into()
                 },
                 Interval {
-                    src_span: Span { start: 4, end: 5 },
+                    src: Span { start: 4, end: 5 },
                     start: 4,
                     end: 5,
                     text: "代".into()
                 },
                 Interval {
-                    src_span: Span { start: 5, end: 6 },
+                    src: Span { start: 5, end: 6 },
                     start: 5,
                     end: 6,
                     text: "表".into()
@@ -318,19 +314,19 @@ mod tests {
         assert_eq!(
             vec![
                 Interval {
-                    src_span: Span { start: 0, end: 2 },
+                    src: Span { start: 0, end: 2 },
                     start: 0,
                     end: 2,
                     text: "國民".into()
                 },
                 Interval {
-                    src_span: Span { start: 2, end: 4 },
+                    src: Span { start: 2, end: 4 },
                     start: 2,
                     end: 4,
                     text: "大會".into()
                 },
                 Interval {
-                    src_span: Span { start: 4, end: 6 },
+                    src: Span { start: 4, end: 6 },
                     start: 4,
                     end: 6,
                     text: "戴錶".into()
@@ -379,7 +375,7 @@ mod tests {
         // FIXME: support substring selection?
         assert_eq!(
             vec![Interval {
-                src_span: Span { start: 0, end: 3 },
+                src: Span { start: 0, end: 3 },
                 start: 0,
                 end: 3,
                 text: "新酷音".into()
@@ -435,13 +431,13 @@ mod tests {
         assert_eq!(
             vec![
                 Interval {
-                    src_span: Span { start: 0, end: 1 },
+                    src: Span { start: 0, end: 1 },
                     start: 0,
                     end: 1,
                     text: "代".into()
                 },
                 Interval {
-                    src_span: Span { start: 1, end: 2 },
+                    src: Span { start: 1, end: 2 },
                     start: 1,
                     end: 2,
                     text: "錶".into()
@@ -484,13 +480,13 @@ mod tests {
         assert_eq!(
             vec![
                 Interval {
-                    src_span: Span { start: 0, end: 2 },
+                    src: Span { start: 0, end: 2 },
                     start: 0,
                     end: 2,
                     text: "測試".into()
                 },
                 Interval {
-                    src_span: Span { start: 2, end: 4 },
+                    src: Span { start: 2, end: 4 },
                     start: 2,
                     end: 4,
                     text: "一下".into()
@@ -501,13 +497,13 @@ mod tests {
         assert_eq!(
             vec![
                 Interval {
-                    src_span: Span { start: 0, end: 3 },
+                    src: Span { start: 0, end: 3 },
                     start: 0,
                     end: 3,
                     text: "測試儀".into()
                 },
                 Interval {
-                    src_span: Span { start: 3, end: 4 },
+                    src: Span { start: 3, end: 4 },
                     start: 3,
                     end: 4,
                     text: "下".into()
@@ -518,13 +514,13 @@ mod tests {
         assert_eq!(
             Some(vec![
                 Interval {
-                    src_span: Span { start: 0, end: 2 },
+                    src: Span { start: 0, end: 2 },
                     start: 0,
                     end: 2,
                     text: "測試".into()
                 },
                 Interval {
-                    src_span: Span { start: 2, end: 4 },
+                    src: Span { start: 2, end: 4 },
                     start: 2,
                     end: 4,
                     text: "一下".into()

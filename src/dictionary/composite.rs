@@ -1,55 +1,64 @@
 use std::time::Instant;
 
 use crate::{
-    dictionary::LookupStrategy,
+    conversion::{Candidate, Span},
+    dictionary::{LookupStrategy, WordId, WordVariant},
     lm::StaticDict,
-    model::{Candidate, Span, WordId, WordVariant},
-    user::{HistoryDict, SessionHistoryDict, UserDict},
+    user::{SessionHistory, UserDict, UserHistory},
     zhuyin::Syllable,
 };
 
+/// Combines the result from static, user, and runtime dictionary lookup.
 #[derive(Debug)]
 pub struct CompositeDict {
     pub(crate) static_dict: StaticDict,
-    pub(crate) history_dict: HistoryDict,
-    pub(crate) session_dict: SessionHistoryDict,
+    pub(crate) session: SessionHistory,
+    pub(crate) user_history: UserHistory,
     pub(crate) user_dict: UserDict,
 }
 
+/// Result from combined dictionary lookup.
 #[derive(Debug, Clone, Copy)]
-pub struct CompositeWord {
+pub struct CompositeEntry {
+    /// Entry word.
     pub wid: WordId,
+    /// Entry log10 probability from [UserHistory] and [SessionHistory].
     pub hist_prob: f64,
+    /// User preference from [UserDict].
     pub user_pref: Option<i8>,
 }
 
-impl CompositeWord {
+// TODO: move this to Candidate
+impl CompositeEntry {
+    /// Combine the dictionary entry with a [Span] to form a [Candidate].
     pub(crate) fn to_candidate(self, span: Span) -> Candidate {
         Candidate {
             wid: self.wid,
             hist_prob: self.hist_prob,
             user_pref: self.user_pref,
-            span,
+            src: span,
         }
     }
 }
 
 impl CompositeDict {
+    /// Returns a new `CompositeDict`.
     pub fn new(
         static_dict: StaticDict,
-        history_dict: HistoryDict,
-        session_dict: SessionHistoryDict,
+        user_history: UserHistory,
+        session: SessionHistory,
         user_dict: UserDict,
     ) -> CompositeDict {
         CompositeDict {
             static_dict,
-            history_dict,
-            session_dict,
+            user_history,
+            session,
             user_dict,
         }
     }
 
-    pub fn lookup(&self, syllables: &[Syllable], strategy: LookupStrategy) -> Vec<CompositeWord> {
+    /// Looks up `syllables` from all dictionaries and returns the combined result.
+    pub fn lookup(&self, syllables: &[Syllable], strategy: LookupStrategy) -> Vec<CompositeEntry> {
         const SECONDARY_BOOST: i8 = -1;
         const UNCOMMON_BOOST: i8 = UserDict::MIN + 1;
         // base value
@@ -67,7 +76,7 @@ impl CompositeDict {
             })
             .collect();
         // history boost
-        for (wid, hist_prob) in self.history_dict.unigram(syllables, strategy) {
+        for (wid, hist_prob) in self.user_history.unigram(syllables, strategy) {
             if let Some(pos) = res.iter().position(|cand| cand.0 == wid) {
                 res[pos].1 = hist_prob;
             } else {
@@ -75,7 +84,7 @@ impl CompositeDict {
             }
         }
         let now = Instant::now();
-        for (wid, bonus) in self.session_dict.lookup(now, syllables, strategy) {
+        for (wid, bonus) in self.session.lookup(now, syllables, strategy) {
             if let Some(pos) = res.iter().position(|cand| cand.0 == wid) {
                 res[pos].1 += bonus;
             } else {
@@ -93,7 +102,7 @@ impl CompositeDict {
         let banned = self.user_dict.lookup_banned(syllables, strategy);
         res.into_iter()
             .filter(|cand| !banned.contains(&cand.0))
-            .map(|cand| CompositeWord {
+            .map(|cand| CompositeEntry {
                 wid: cand.0,
                 hist_prob: cand.1,
                 user_pref: cand.2,

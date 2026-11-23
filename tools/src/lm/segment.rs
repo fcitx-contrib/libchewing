@@ -10,7 +10,7 @@ use chewing::{
     conversion::{Decoder, DecoderCtx, Lattice},
     dictionary::StringTable,
     lm::{LoadMode, StaticLm},
-    user::HistoryDict,
+    user::UserHistory,
 };
 
 pub(crate) fn segment(static_lm: &Path, words: &Path) -> Result<()> {
@@ -19,7 +19,7 @@ pub(crate) fn segment(static_lm: &Path, words: &Path) -> Result<()> {
 
     let stdin = stdin().lock();
 
-    let hist = HistoryDict::new(string_table.clone());
+    let hist = UserHistory::new(string_table.clone());
 
     let decoder = Decoder {
         lm,

@@ -1,6 +1,6 @@
-//! Automatic learned user vocabulary list
+//! Adapt to user input and correction history.
 //!
-//! The auto user vocabulary list stores new words learned from user interactions
+//! It can also provide new words learned from user interactions.
 
 use std::{
     collections::{
@@ -17,14 +17,13 @@ use scoped_error::{bail, expect_error, impl_context_error};
 
 use crate::{
     bare::{BareDecoder, BareEncoder},
-    dictionary::{LookupStrategy, StringTable, TrieBuf, TrieIter},
-    model::WordId,
+    dictionary::{LookupStrategy, StringTable, TrieBuf, TrieIter, WordId},
     zhuyin::{Syllable, SyllableVec},
 };
 
-/// Automatic learned user vocabulary list
+/// Small dynamic unigram and bigram model with generation based decay.
 #[derive(Debug)]
-pub struct HistoryDict {
+pub struct UserHistory {
     string_table: StringTable,
     half_life: u32,
     generation: u64,
@@ -36,53 +35,68 @@ pub struct HistoryDict {
     bigram_totals: BTreeMap<WordId, (f64, u64)>,
 }
 
+/// Parameters of the user history dictionary.
 #[derive(Debug)]
-pub struct HistoryDictParam {
+pub struct UserHistoryParam {
     pub half_life: u32,
     pub generation: u64,
     pub unigram_total: f64,
     pub unigram_total_last_gen: u64,
 }
 
+/// A single unigram entry.
 #[derive(Debug, Clone, Copy)]
 pub struct UniEntry {
+    /// The [`WordId`] of the entry.
     pub wid: WordId,
+    /// The decayed unigram counter.
     pub count: f32,
+    /// The last generation this entry was observed.
     pub last_gen: u64,
 }
 
+/// A single bigram entry.
 #[derive(Debug, Clone, Copy)]
 pub struct BiEntry {
+    /// The decayed bigram counter.
     pub count: f32,
+    /// The last generation this entry was observed.
     pub last_gen: u64,
 }
 
+/// An iterator that returns all unigram entries in the dictionary.
 #[derive(Debug)]
 pub struct UniEntryIter<'a> {
     inner: TrieIter<'a, UniEntry>,
     pending: Option<(SyllableVec, &'a [UniEntry])>,
 }
 
+/// An iterator that returns all bigram entries in the dictionary.
 #[derive(Debug)]
 pub struct BiEntryIter<'a> {
     inner: BTreeIter<'a, (WordId, WordId), BiEntry>,
 }
 
+/// Whether the observation is from acceptance or user correction.
 #[derive(Debug, Clone, Copy)]
 pub enum HistoryKind {
     Accept,
     Correct,
 }
 
-impl HistoryDict {
+impl UserHistory {
+    /// The default half life (generation) for counter decay.
     pub const HALF_LIFE: u32 = 50_000;
+    /// The threshold to prune entries with low usage.
     pub const PRUNE_EPS: f32 = 0.25;
+    /// The minimum samples for confident unigram probability.
     pub const UNIGRAM_THRESHOLD: f64 = 100_000.0;
+    /// The minimum samples for confident bigram probability.
     pub const BIGRAM_THRESHOLD: f64 = 100_000.0;
 
-    /// Returns an empty HistoryDict
-    pub fn new(string_table: StringTable) -> HistoryDict {
-        HistoryDict {
+    /// Returns an empty HistoryDict.
+    pub fn new(string_table: StringTable) -> UserHistory {
+        UserHistory {
             string_table,
             half_life: Self::HALF_LIFE,
             generation: 0,
@@ -96,7 +110,7 @@ impl HistoryDict {
     /// Initialize an empty HistoryDict on the filesystem.
     ///
     /// If a file already exists then it will be truncated.
-    pub fn init<P: AsRef<Path>>(path: P) -> Result<(), HistoryDictError> {
+    pub fn init<P: AsRef<Path>>(path: P) -> Result<(), UserHistoryError> {
         expect_error("Failed to initialize HistoryDict", || {
             let dict = Self::new(StringTable::new());
             let file = File::create(path)?;
@@ -108,18 +122,18 @@ impl HistoryDict {
     pub fn open<P: AsRef<Path>>(
         path: P,
         string_table: StringTable,
-    ) -> Result<HistoryDict, HistoryDictError> {
+    ) -> Result<UserHistory, UserHistoryError> {
         expect_error("Failed to open user history dictionary", || {
             let file = File::open(path)?;
             let reader = BufReader::new(file);
-            Ok(HistoryDict::from_reader(reader, string_table)?)
+            Ok(UserHistory::from_reader(reader, string_table)?)
         })
     }
-    /// Reads history dict from the IO stream
+    /// Reads history dict from the IO stream.
     pub fn from_reader<R: BufRead>(
         reader: R,
         string_table: StringTable,
-    ) -> Result<HistoryDict, HistoryDictError> {
+    ) -> Result<UserHistory, UserHistoryError> {
         expect_error("Failed to parse history dict", || {
             let mut decoder = BareDecoder::new(reader);
 
@@ -208,7 +222,7 @@ impl HistoryDict {
                 *lg = (*lg).max(e.last_gen);
             }
 
-            Ok(HistoryDict {
+            Ok(UserHistory {
                 string_table,
                 half_life,
                 generation,
@@ -220,7 +234,8 @@ impl HistoryDict {
             })
         })
     }
-    pub fn to_writer<W: Write>(&self, writer: W) -> Result<(), HistoryDictError> {
+    /// Writes the history dictionary in binary format to `writer`.
+    pub fn to_writer<W: Write>(&self, writer: W) -> Result<(), UserHistoryError> {
         expect_error("Unable to serialize the history dictionary", || {
             let mut encoder = BareEncoder::new(writer);
 
@@ -320,29 +335,37 @@ impl HistoryDict {
             Ok(())
         })
     }
-    pub fn params(&self) -> HistoryDictParam {
-        HistoryDictParam {
+    /// Gets the dictionary parameters.
+    pub fn params(&self) -> UserHistoryParam {
+        UserHistoryParam {
             half_life: self.half_life,
             generation: self.generation,
             unigram_total: self.unigram_total,
             unigram_total_last_gen: self.unigram_total_last_gen,
         }
     }
+    /// Returns an iterator that returns all the unigram entries.
     pub fn iter_uni(&self) -> UniEntryIter<'_> {
         UniEntryIter {
             inner: self.unigrams.iter(),
             pending: None,
         }
     }
+    /// Returns an iterator that returns all the bigram entries.
     pub fn iter_bi(&self) -> BiEntryIter<'_> {
         BiEntryIter {
             inner: self.bigrams.iter(),
         }
     }
+    /// Starts a new generation.
+    ///
+    /// This should be called per session and the result should be used for all
+    /// unigram and bigram observations in the same session.
     pub(crate) fn new_gen(&mut self) -> u64 {
         self.generation += 1;
         self.generation
     }
+    /// Observes an unigram.
     pub(crate) fn observe_unigram(
         &mut self,
         g: u64,
@@ -376,6 +399,7 @@ impl HistoryDict {
             });
         }
     }
+    /// Observes a bigram entry.
     pub(crate) fn observe_bigram(&mut self, g: u64, prev: &str, word: &str, kind: HistoryKind) {
         let prev_wid = self.string_table.intern(prev);
         let wid = self.string_table.intern(word);
@@ -408,7 +432,7 @@ impl HistoryDict {
             }
         }
     }
-
+    /// Removes the word from all unigram and bigram entries.
     pub fn remove(&mut self, syllables: &[Syllable], word: &str) {
         let wid = self.string_table.intern(word);
         if let Some(uni_entries) = self.unigrams.get_mut(syllables) {
@@ -420,7 +444,7 @@ impl HistoryDict {
             .retain(|(prev, cur), _| *prev != wid && *cur != wid);
         self.bigram_totals.remove(&wid);
     }
-    // Return all words and their history based unigram log10 prob
+    // Return all words and their history based unigram log10 prob.
     pub(crate) fn unigram(
         &self,
         syllables: &[Syllable],
@@ -510,7 +534,7 @@ fn effective_count_f64(count: f64, g: u64, lg: u64, h: u32) -> f64 {
     count * decay_factor(g.saturating_sub(lg), h)
 }
 
-impl_context_error!(pub HistoryDictError);
+impl_context_error!(pub UserHistoryError);
 
 #[cfg(test)]
 mod tests {
@@ -521,7 +545,7 @@ mod tests {
     #[test]
     fn unigram_learning_curve() {
         let st = StringTable::new();
-        let mut hist = HistoryDict::new(st);
+        let mut hist = UserHistory::new(st);
         let test = &[
             syl![Bopomofo::C, Bopomofo::TONE4],
             syl![Bopomofo::SH, Bopomofo::TONE4],
@@ -571,7 +595,7 @@ mod tests {
     #[test]
     fn unigram_learning_curve_correction() {
         let st = StringTable::new();
-        let mut hist = HistoryDict::new(st);
+        let mut hist = UserHistory::new(st);
         let test = &[
             syl![Bopomofo::C, Bopomofo::TONE4],
             syl![Bopomofo::SH, Bopomofo::TONE4],
@@ -610,7 +634,7 @@ mod tests {
     #[test]
     fn unigram_decay() {
         let st = StringTable::new();
-        let mut hist = HistoryDict::new(st);
+        let mut hist = UserHistory::new(st);
         let test = &[
             syl![Bopomofo::C, Bopomofo::TONE4],
             syl![Bopomofo::SH, Bopomofo::TONE4],
@@ -645,7 +669,7 @@ mod tests {
         let test = st.intern("測試");
         let program = st.intern("程式");
 
-        let mut hist = HistoryDict::new(st);
+        let mut hist = UserHistory::new(st);
 
         assert!(hist.bigram(test, program).is_infinite());
 
@@ -694,7 +718,7 @@ mod tests {
         let test = st.intern("測試");
         let program = st.intern("程式");
 
-        let mut hist = HistoryDict::new(st);
+        let mut hist = UserHistory::new(st);
 
         assert!(hist.bigram(test, program).is_infinite());
 
@@ -732,7 +756,7 @@ mod tests {
         let test = st.intern("測試");
         let program = st.intern("程式");
 
-        let mut hist = HistoryDict::new(st);
+        let mut hist = UserHistory::new(st);
 
         assert!(hist.bigram(test, program).is_infinite());
 
@@ -786,7 +810,7 @@ mod tests {
             syl![Bopomofo::SH, Bopomofo::TONE4],
         ];
 
-        let mut hist = HistoryDict::new(st.clone());
+        let mut hist = UserHistory::new(st.clone());
 
         assert_eq!(hist.unigram(test, LookupStrategy::Standard), vec![]);
 
@@ -813,7 +837,7 @@ mod tests {
         let mut buffer = vec![];
         hist.to_writer(&mut buffer).unwrap();
 
-        let restored = HistoryDict::from_reader(buffer.as_slice(), st).unwrap();
+        let restored = UserHistory::from_reader(buffer.as_slice(), st).unwrap();
         let log10prob = restored.unigram(test, LookupStrategy::Standard)[0].1;
         assert!(
             (log10prob - -5.00).abs() < 1e-2,
@@ -844,7 +868,7 @@ mod tests {
             syl![Bopomofo::SH, Bopomofo::TONE4],
         ];
 
-        let mut hist = HistoryDict::new(st.clone());
+        let mut hist = UserHistory::new(st.clone());
 
         assert_eq!(hist.unigram(test, LookupStrategy::Standard), vec![]);
 
@@ -877,7 +901,7 @@ mod tests {
     #[test]
     fn unigram_fuzzy_partial_prefix() {
         let st = StringTable::new();
-        let mut hist = HistoryDict::new(st);
+        let mut hist = UserHistory::new(st);
         let test = &[
             syl![Bopomofo::C, Bopomofo::E, Bopomofo::TONE4],
             syl![Bopomofo::SH, Bopomofo::TONE4],

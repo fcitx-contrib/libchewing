@@ -3,6 +3,7 @@
 use std::{
     cmp::{max, min},
     fmt::Debug,
+    ops::Range,
 };
 
 pub use self::chewing::ChewingEngine;
@@ -12,8 +13,7 @@ pub use self::simple::SimpleEngine;
 pub(crate) use self::symbol::{full_width_symbol_input, special_symbol_input};
 pub use self::word_lattice::{Lattice, LatticeBuilder};
 use crate::{
-    dictionary::{CompositeDict, StringTable},
-    model::{Span, WordId},
+    dictionary::{CompositeDict, StringTable, WordId},
     zhuyin::Syllable,
 };
 
@@ -39,19 +39,20 @@ pub struct ConvertCtx<'a> {
     pub string_table: &'a StringTable,
 }
 
+/// The output of conversion.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Outcome {
     pub intervals: Vec<Interval>,
     pub cost: f64,
 }
 
-/// Output of conversion.
+/// Output segments of conversion.
 ///
 /// Interval represents a segment of input buffer converted to a phrase.
 #[derive(Default, PartialEq, Eq, PartialOrd, Ord, Hash, Clone)]
 pub struct Interval {
     /// The input span of the interval.
-    pub src_span: Span,
+    pub src: Span,
     /// The starting offset of the interval.
     pub start: usize,
     /// The end (exclusive) of the interval.
@@ -93,7 +94,64 @@ impl Interval {
         self.len() == 0
     }
     pub(crate) fn is_abbrev_expansion(&self) -> bool {
-        self.src_span.len() != self.len()
+        self.src.len() != self.len()
+    }
+}
+
+/// A span of input buffer.
+///
+/// Input buffer and output buffer may have different length, `Span` helps
+/// mapping the output buffer back to input ranges.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Span {
+    /// Start offset (inclusive).
+    pub start: u8,
+    /// End offset (exclusive).
+    pub end: u8,
+}
+
+impl Span {
+    /// Is the span empty?
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+    /// Returns the length of the span.
+    pub fn len(&self) -> usize {
+        (self.end - self.start) as usize
+    }
+    /// Converts the span to a std Range.
+    pub fn to_range(&self) -> Range<usize> {
+        (self.start as usize)..(self.end as usize)
+    }
+}
+
+/// A possible intepretation of the input state.
+#[derive(Debug, Clone, Default)]
+pub struct Candidate {
+    pub wid: WordId,
+    pub hist_prob: f64,
+    pub user_pref: Option<i8>,
+    pub src: Span,
+}
+
+impl PartialEq for Candidate {
+    fn eq(&self, other: &Self) -> bool {
+        self.src == other.src && self.wid == other.wid
+    }
+}
+
+impl Candidate {
+    pub(crate) fn beginning() -> Candidate {
+        Candidate {
+            wid: WordId::BOS,
+            ..Default::default()
+        }
+    }
+    pub(crate) fn unknown() -> Candidate {
+        Candidate {
+            wid: WordId::UNKNOWN,
+            ..Default::default()
+        }
     }
 }
 
@@ -164,6 +222,9 @@ where
     }
 }
 
+/// A snapshot or user manual selection.
+///
+/// This is used as a constraint for the decoder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Selection {
     /// The starting offset of the interval.
@@ -192,6 +253,7 @@ impl Selection {
     }
 }
 
+/// Manual selection or auto snapshots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SelectionKind {
     Auto,
@@ -389,7 +451,7 @@ impl Composition {
 
 #[cfg(test)]
 mod test {
-    use crate::{conversion::SelectionKind, model::WordId};
+    use crate::{conversion::SelectionKind, dictionary::WordId};
 
     use super::Selection;
 

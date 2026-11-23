@@ -1,12 +1,4 @@
 //! Bigram + unigram in delta-encoded compressed sparse row (CSR) format
-//!
-//! Column indexes are delta-encoded within each row and stored as LEB128
-//! varints on disk. At load time, the caller can choose between:
-//!
-//! - **Eager mode**: decode all varints into a flat `u32` array for O(log n)
-//!   binary search per row. Best for high-throughput lookups (training).
-//! - **Lazy mode**: keep the raw varint blob and decode per-row on `get()`.
-//!   Best for memory-constrained or interactive use.
 
 use std::{
     collections::BTreeMap,
@@ -22,7 +14,7 @@ use scoped_error::{bail, expect_error, impl_context_error};
 
 use crate::{
     bare::{BareDecoder, BareEncoder},
-    model::{WordId, WordOrig},
+    dictionary::{WordId, WordOrig},
 };
 
 /// Controls how column indexes are stored in memory after loading.
@@ -80,6 +72,14 @@ fn decode_varint(data: &[u8], offset: usize) -> (u32, usize) {
 }
 
 /// Static bigram and unigram model stored in a compact CSR format.
+///
+/// Column indexes are delta-encoded within each row and stored as LEB128
+/// varints on disk. At load time, the caller can choose between:
+///
+/// - **Eager mode**: decode all varints into a flat `u32` array for O(log n)
+///   binary search per row. Best for high-throughput lookups (training).
+/// - **Lazy mode**: keep the raw varint blob and decode per-row on `get()`.
+///   Best for memory-constrained or interactive use.
 #[derive(Clone, Debug)]
 pub struct StaticLm {
     inner: Arc<StaticLmInner>,
@@ -119,6 +119,7 @@ enum ColStorage {
 }
 
 impl StaticLm {
+    /// Creates an empty StaticLm.
     pub fn new() -> StaticLm {
         StaticLm {
             inner: Arc::new(StaticLmInner {
@@ -132,6 +133,7 @@ impl StaticLm {
         }
     }
 
+    /// Reads a StaticLm from file.
     pub fn open<P: AsRef<Path>>(path: P, mode: LoadMode) -> Result<StaticLm, StaticLmError> {
         expect_error("Failed to open static language model", || {
             let reader = BufReader::new(File::open(path)?);
@@ -139,6 +141,7 @@ impl StaticLm {
         })
     }
 
+    /// Reads a StaticLm from an input IO stream.
     pub fn from_reader<R>(reader: R, mode: LoadMode) -> Result<StaticLm, StaticLmError>
     where
         R: Read,
@@ -259,6 +262,7 @@ impl StaticLm {
     const USER_FLOOR: f64 = -10.0;
     const UNIGRAM_FLOOR: f64 = -20.0;
 
+    /// Gets the unigram log10 probability from the language model.
     pub fn unigram(&self, wid: WordId) -> f64 {
         let raw = self
             .inner
@@ -274,6 +278,7 @@ impl StaticLm {
         raw.max(floor)
     }
 
+    /// Gets the bigram log10 probability from the language model.
     pub fn bigram(&self, wid1: WordId, wid2: WordId) -> f64 {
         if !(matches!(wid1.orig(), WordOrig::Static) && matches!(wid2.orig(), WordOrig::Static)) {
             return f64::NEG_INFINITY;
@@ -386,6 +391,7 @@ pub struct StaticLmCompiler {
 }
 
 impl StaticLmCompiler {
+    /// Initializes a new compiler.
     pub fn new() -> StaticLmCompiler {
         StaticLmCompiler {
             unigrams: Vec::new(),
@@ -395,10 +401,12 @@ impl StaticLmCompiler {
         }
     }
 
+    /// Reserves the buffer for `size` unigrams.
     pub fn reserve_unigrams(&mut self, size: usize) {
         self.unigrams = vec![f64::NEG_INFINITY; size];
     }
 
+    /// Inserts unigram entry.
     pub fn insert_unigram(&mut self, wid: WordId, value: f64) {
         if wid.0 as usize >= self.unigrams.len() {
             eprintln!("unigram word id too large: {}", wid);
@@ -407,6 +415,7 @@ impl StaticLmCompiler {
         self.unigrams[wid.0 as usize] = value;
     }
 
+    /// Inserts bigram entry.
     pub fn insert_bigram(&mut self, row: WordId, col: WordId, value: f64) {
         if self.matrix.contains_key(&(row, col)) {
             eprintln!("Multiple entries for ({}, {})", row, col);
@@ -417,6 +426,7 @@ impl StaticLmCompiler {
         self.bigram_len += 1;
     }
 
+    /// Converts the model to binary format and writes to an IO stream.
     pub fn to_writer<W>(&self, writer: W) -> Result<(), StaticLmError>
     where
         W: Write,
@@ -625,11 +635,11 @@ impl_context_error!(pub StaticLmError);
 mod test {
     use super::decode_varint;
     use crate::{
+        dictionary::WordId,
         lm::{
             StaticLmCompiler,
             static_lm::{Codebook, LoadMode, StaticLm},
         },
-        model::WordId,
     };
 
     #[test]

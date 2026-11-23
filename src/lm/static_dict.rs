@@ -15,10 +15,9 @@ use scoped_error::{bail, expect_error, impl_context_error};
 use crate::{
     bare::{BareDecoder, BareEncoder},
     dictionary::{
-        LookupStrategy, TrieBuf,
+        LookupStrategy, TrieBuf, WordId, WordVariant,
         trie_buf::{ROOT_ID, syllable_matches},
     },
-    model::{WordId, WordVariant},
     zhuyin::{Syllable, SyllableVec},
 };
 
@@ -433,8 +432,8 @@ impl_context_error!(pub StaticDictError);
 #[cfg(test)]
 mod test {
     use crate::dictionary::LookupStrategy;
-    use crate::model::WordId;
-    use crate::model::WordVariant;
+    use crate::dictionary::WordId;
+    use crate::dictionary::WordVariant;
     use crate::syl;
     use crate::zhuyin::Bopomofo;
 

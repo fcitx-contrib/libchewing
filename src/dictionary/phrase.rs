@@ -4,6 +4,10 @@ use crate::zhuyin::Syllable;
 
 /// A type containing a phrase string and its frequency.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
+#[deprecated(
+    since = "0.14.0",
+    note = "only use this for reading v3 dictionary format"
+)]
 pub struct Phrase {
     pub(crate) text: Box<str>,
     pub(crate) freq: i32,
@@ -66,6 +70,14 @@ impl Display for Phrase {
     }
 }
 
+#[deprecated(
+    since = "0.14.0",
+    note = "only use this for reading v3 dictionary format"
+)]
 pub type Phrases<'a> = Box<dyn Iterator<Item = Phrase> + 'a>;
 
+#[deprecated(
+    since = "0.14.0",
+    note = "only use this for reading v3 dictionary format"
+)]
 pub type Entries<'a> = Box<dyn Iterator<Item = (Vec<Syllable>, Phrase)> + 'a>;

@@ -5,9 +5,8 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use chewing::{
-    dictionary::StringTableBuilder,
+    dictionary::{StringTableBuilder, WordVariant},
     lm::{StaticDict, StaticDictEntry},
-    model::WordVariant,
     zhuyin::SyllableVec,
 };
 

@@ -1,3 +1,5 @@
+//! Migrate from older chewing versions.
+
 use std::{
     fmt::Display,
     fs::{self, File},

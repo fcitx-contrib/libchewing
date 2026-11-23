@@ -3,19 +3,21 @@
 
 use std::fmt::Debug;
 
-pub use self::composite::CompositeDict;
-pub use self::composite::CompositeWord;
-pub use self::phrase::{Entries, Phrase, Phrases};
-pub use self::string_table::StringTable;
-pub use self::string_table::StringTableBuilder;
-pub use self::trie::{Trie, TrieOpenOptions};
-pub use self::trie_buf::{TrieBuf, TrieIter};
-
 mod composite;
 mod phrase;
 mod string_table;
 mod trie;
 pub(crate) mod trie_buf;
+mod word_id;
+
+pub use self::composite::CompositeDict;
+pub use self::composite::CompositeEntry;
+pub use self::phrase::{Entries, Phrase, Phrases};
+pub use self::string_table::StringTable;
+pub use self::string_table::StringTableBuilder;
+pub use self::trie::{Trie, TrieOpenOptions};
+pub use self::trie_buf::{TrieBuf, TrieIter};
+pub use self::word_id::{WordId, WordOrig, WordVariant};
 
 /// The lookup strategy hint for dictionary.
 ///

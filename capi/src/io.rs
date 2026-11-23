@@ -2860,7 +2860,7 @@ pub unsafe extern "C" fn chewing_interval_Enumerate(ctx: *mut ChewingContext) {
     let ctx = as_mut_or_return!(ctx);
     let _logger_guard = init_scoped_logging(ctx.logger_fn, ctx.logger_data);
     let is_phrase = |it: &Interval| -> bool {
-        ctx.editor.symbols()[it.src_span.to_range()]
+        ctx.editor.symbols()[it.src.to_range()]
             .iter()
             .all(|s| s.is_syllable())
     };

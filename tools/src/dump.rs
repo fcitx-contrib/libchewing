@@ -8,7 +8,7 @@ use anyhow::Result;
 use chewing::{
     dictionary::{StringTable, Trie},
     lm::StaticDict,
-    user::HistoryDict,
+    user::UserHistory,
 };
 use scoped_error::ErrorExt;
 
@@ -31,7 +31,7 @@ pub(crate) fn run(args: flags::Dump) -> Result<()> {
     } else if let Ok(dict) = StaticDict::open(&args.path) {
         let st = open_string_table(args.static_words.as_ref());
         dump_dict_csv(sink, st, &dict)?;
-    } else if let Ok(hist) = HistoryDict::open(&args.path, st.clone()) {
+    } else if let Ok(hist) = UserHistory::open(&args.path, st.clone()) {
         dump_hist_csv(sink, st, &hist)?;
     }
     Ok(())
@@ -81,7 +81,7 @@ fn dump_dict_csv(
 fn dump_hist_csv(
     mut sink: BufWriter<Box<dyn Write>>,
     st: StringTable,
-    hist: &HistoryDict,
+    hist: &UserHistory,
 ) -> Result<()> {
     writeln!(sink, "# ======== params ========")?;
     let params = hist.params();

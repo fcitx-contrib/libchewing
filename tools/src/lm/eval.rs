@@ -5,14 +5,14 @@ use std::{
 
 use anyhow::{Context, Result};
 use chewing::{
+    SearchPath,
     conversion::{
         ChewingEngine, Composition, ConversionEngine, ConvertCtx, Decoder, LatticeBuilder,
         RuleFilter, Symbol,
     },
     dictionary::{CompositeDict, LookupStrategy, StringTable},
     lm::{LoadMode, StaticDict, StaticLm},
-    path::SearchPath,
-    user::{HistoryDict, SessionHistoryDict, UserDict},
+    user::{UserHistory, SessionHistory, UserDict},
     zhuyin::Syllable,
 };
 
@@ -31,9 +31,9 @@ pub(crate) fn eval(search_path: &str, model_bin: &str, alpha: f64, verbose: bool
         sp.find_file(model_bin).context("find static_lm.bin")?,
         LoadMode::Lazy,
     )?;
-    let history_dict = HistoryDict::new(string_table.clone());
+    let history_dict = UserHistory::new(string_table.clone());
     let user_dict = UserDict::new(string_table.clone());
-    let session_dict = SessionHistoryDict::new(string_table.clone());
+    let session_dict = SessionHistory::new(string_table.clone());
 
     let dict = CompositeDict::new(static_dict, history_dict, session_dict, user_dict);
 
