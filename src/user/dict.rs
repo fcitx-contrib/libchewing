@@ -136,10 +136,10 @@ impl UserDict {
         match word_entries.iter_mut().find(|e| e.wid == wid) {
             Some(item) => {
                 if item.boost == Self::MIN {
-                    item.boost = 10
+                    item.boost = 0
                 }
             }
-            None => word_entries.push(UserDictEntry { wid, boost: 10 }),
+            None => word_entries.push(UserDictEntry { wid, boost: 0 }),
         }
     }
     pub fn boost(&mut self, syllables: &[Syllable], word: &str) {
@@ -251,18 +251,18 @@ mod tests {
                 &[syl![C, E, TONE4], syl![SH, TONE4]],
                 LookupStrategy::Standard
             ),
-            vec![(st.intern("測試"), 10)],
+            vec![(st.intern("測試"), 0)],
         );
         assert_eq!(
             dict.lookup(
                 &[syl![C, E, TONE4], syl![SH, TONE4]],
                 LookupStrategy::FuzzyPartialPrefix
             ),
-            vec![(st.intern("測試"), 10)],
+            vec![(st.intern("測試"), 0)],
         );
         assert_eq!(
             dict.lookup(&[syl![C, E], syl![SH]], LookupStrategy::FuzzyPartialPrefix),
-            vec![(st.intern("測試"), 10)],
+            vec![(st.intern("測試"), 0)],
         );
         assert_eq!(
             dict.lookup(&[syl![C, E, TONE4]], LookupStrategy::FuzzyPartialPrefix),
@@ -287,7 +287,7 @@ mod tests {
                 "ㄕˋ".parse().unwrap(),
                 &[UserDictEntry {
                     wid: WordId(16777217),
-                    boost: 10
+                    boost: 0
                 }][..]
             ))
         );
@@ -297,7 +297,7 @@ mod tests {
                 "ㄘㄜˋ".parse().unwrap(),
                 &[UserDictEntry {
                     wid: WordId(16777216),
-                    boost: 10
+                    boost: 0
                 }][..]
             ))
         );
@@ -307,7 +307,7 @@ mod tests {
                 "ㄘㄜˋ ㄧㄢˋ".parse().unwrap(),
                 &[UserDictEntry {
                     wid: WordId(16777220),
-                    boost: 10
+                    boost: 0
                 }][..]
             ))
         );
@@ -318,11 +318,11 @@ mod tests {
                 &[
                     UserDictEntry {
                         wid: WordId(16777218),
-                        boost: 10
+                        boost: 0
                     },
                     UserDictEntry {
                         wid: WordId(16777219),
-                        boost: 10
+                        boost: 0
                     }
                 ][..]
             ))

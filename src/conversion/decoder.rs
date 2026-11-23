@@ -127,7 +127,12 @@ impl Decoder {
         let unigram_weight = (1.0 - self.lambda).log10();
         let mixed = log10_sum_exp(bigram_weight + p_bi, unigram_weight + p_uni);
         let cost = -mixed;
-        let raw_user_pref = user_pref.unwrap_or(0);
+        // If there is any user pref and >= 0, shift it by base, otherwise keep 0
+        let raw_user_pref = match user_pref {
+            Some(raw) if raw >= 0 => raw + 20,
+            Some(raw) => raw,
+            None => 0,
+        };
         let manual_gain = raw_user_pref as f64 / 100.0;
         cost - MANUAL_BOOST_FACTOR * manual_gain
     }
