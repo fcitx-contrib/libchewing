@@ -259,8 +259,8 @@ impl StaticLm {
         }
     }
 
-    const USER_FLOOR: f64 = -10.0;
-    const UNIGRAM_FLOOR: f64 = -20.0;
+    const USER_FLOOR: f64 = -4.5;
+    const UNIGRAM_FLOOR: f64 = -10.0;
 
     /// Gets the unigram log10 probability from the language model.
     pub fn unigram(&self, wid: WordId) -> f64 {
@@ -271,8 +271,13 @@ impl StaticLm {
             .map(|&q| self.inner.unigram_cb.unquantize(q))
             .unwrap_or(f64::NEG_INFINITY);
         let floor = if matches!(wid.orig(), WordOrig::Runtime) {
+            // This word is not in the default word list but exists
+            // via user history or dictionary. This gives it a reasonable
+            // starting point.
             Self::USER_FLOOR
         } else {
+            // This word is in the default word list but not in the language
+            // model. Fallback to floor value and let's user boost it manually.
             Self::UNIGRAM_FLOOR
         };
         raw.max(floor)
