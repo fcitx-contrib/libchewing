@@ -1,10 +1,8 @@
-use std::time::Instant;
-
 use crate::{
     conversion::{Candidate, Span},
     dictionary::{LookupStrategy, WordId, WordVariant},
     lm::StaticDict,
-    user::{SessionHistory, UserDict, UserHistory},
+    user::{UserDict, UserHistory},
     zhuyin::Syllable,
 };
 
@@ -12,7 +10,6 @@ use crate::{
 #[derive(Debug)]
 pub struct CompositeDict {
     pub(crate) static_dict: StaticDict,
-    pub(crate) session: SessionHistory,
     pub(crate) user_history: UserHistory,
     pub(crate) user_dict: UserDict,
 }
@@ -22,7 +19,7 @@ pub struct CompositeDict {
 pub struct CompositeEntry {
     /// Entry word.
     pub wid: WordId,
-    /// Entry log10 probability from [UserHistory] and [SessionHistory].
+    /// Entry log10 probability from [UserHistory].
     pub hist_prob: f64,
     /// User preference from [UserDict].
     pub user_pref: Option<i8>,
@@ -46,13 +43,11 @@ impl CompositeDict {
     pub fn new(
         static_dict: StaticDict,
         user_history: UserHistory,
-        session: SessionHistory,
         user_dict: UserDict,
     ) -> CompositeDict {
         CompositeDict {
             static_dict,
             user_history,
-            session,
             user_dict,
         }
     }
@@ -81,14 +76,6 @@ impl CompositeDict {
                 res[pos].1 = hist_prob;
             } else {
                 res.push((wid, hist_prob, None));
-            }
-        }
-        let now = Instant::now();
-        for (wid, bonus) in self.session.lookup(now, syllables, strategy) {
-            if let Some(pos) = res.iter().position(|cand| cand.0 == wid) {
-                res[pos].1 += bonus;
-            } else {
-                res.push((wid, bonus, None));
             }
         }
         // user boost

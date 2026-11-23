@@ -86,7 +86,7 @@ mod tests {
         dictionary::{CompositeDict, StringTable},
         lm::StaticDict,
         syl,
-        user::{UserHistory, SessionHistory, UserDict},
+        user::{UserDict, UserHistory},
         zhuyin::Bopomofo::*,
     };
 
@@ -120,7 +120,6 @@ mod tests {
         CompositeDict::new(
             StaticDict::new(),
             UserHistory::new(string_table.clone()),
-            SessionHistory::new(string_table),
             user_dict,
         )
     }

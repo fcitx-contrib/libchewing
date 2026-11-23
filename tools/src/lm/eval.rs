@@ -12,7 +12,7 @@ use chewing::{
     },
     dictionary::{CompositeDict, LookupStrategy, StringTable},
     lm::{LoadMode, StaticDict, StaticLm},
-    user::{UserHistory, SessionHistory, UserDict},
+    user::{UserDict, UserHistory},
     zhuyin::Syllable,
 };
 
@@ -33,9 +33,8 @@ pub(crate) fn eval(search_path: &str, model_bin: &str, alpha: f64, verbose: bool
     )?;
     let history_dict = UserHistory::new(string_table.clone());
     let user_dict = UserDict::new(string_table.clone());
-    let session_dict = SessionHistory::new(string_table.clone());
 
-    let dict = CompositeDict::new(static_dict, history_dict, session_dict, user_dict);
+    let dict = CompositeDict::new(static_dict, history_dict, user_dict);
 
     let lattice_builder = LatticeBuilder {
         string_table: string_table.clone(),

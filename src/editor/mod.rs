@@ -10,7 +10,6 @@ use std::{
     ops::Deref,
     ops::Range,
     path::PathBuf,
-    time::Instant,
 };
 
 use bstr::ByteSlice;
@@ -39,10 +38,7 @@ use crate::{
     },
     lm::{LoadMode, StaticDict, StaticLm},
     path::SearchPath,
-    user::{
-        SessionHistory, UserDict, UserHistory, history::HistoryKind, migrate_v3_to_v4,
-        should_migrate_from_v3,
-    },
+    user::{UserDict, UserHistory, history::HistoryKind, migrate_v3_to_v4, should_migrate_from_v3},
     zhuyin::Syllable,
 };
 
@@ -284,10 +280,7 @@ impl Editor {
                 None => UserHistory::new(string_table.clone()),
             };
 
-            let session_dict = SessionHistory::new(string_table.clone());
-
-            let composite_dict =
-                CompositeDict::new(static_dict, hist_dict, session_dict, user_dict);
+            let composite_dict = CompositeDict::new(static_dict, hist_dict, user_dict);
 
             let word_lattice_builder = LatticeBuilder {
                 string_table: string_table.clone(),
@@ -1044,7 +1037,6 @@ impl SharedState {
     }
     fn auto_learn(&mut self, intervals: &[Interval]) {
         let g = self.dict.user_history.new_gen();
-        let now = Instant::now();
         debug!("intervals {:?}", intervals);
         let selections = self.com.selections();
         let get_syllables = |range: Range<usize>| {
@@ -1094,7 +1086,6 @@ impl SharedState {
                 self.dict
                     .user_history
                     .observe_unigram(g, &syllables, &word, uni_kind);
-                self.dict.session.observe(now, &syllables, &word);
             }
             if let Some(prev) = prev {
                 let bi_kind = if matches!(prev.0, HistoryKind::Correct) {
@@ -2280,14 +2271,7 @@ impl EditorBuilder {
     }
 
     pub fn build(self) -> Editor {
-        let session_dict = SessionHistory::new(self.string_table.clone());
-
-        let dict = CompositeDict::new(
-            self.static_dict.clone(),
-            self.history_dict,
-            session_dict,
-            self.user_dict,
-        );
+        let dict = CompositeDict::new(self.static_dict.clone(), self.history_dict, self.user_dict);
 
         let word_lattice_builder = LatticeBuilder {
             string_table: self.string_table.clone(),

@@ -275,7 +275,7 @@ mod tests {
         dictionary::{CompositeDict, LookupStrategy, StringTable},
         lm::StaticDict,
         syl,
-        user::{SessionHistory, UserDict, UserHistory},
+        user::{UserDict, UserHistory},
         zhuyin::Bopomofo::*,
     };
 
@@ -284,7 +284,6 @@ mod tests {
         CompositeDict::new(
             StaticDict::new(),
             UserHistory::new(string_table.clone()),
-            SessionHistory::new(string_table),
             user_dict,
         )
     }
