@@ -841,8 +841,55 @@ impl SharedState {
     fn intervals(&self) -> impl DoubleEndedIterator<Item = Interval> + use<> {
         self.conversion().into_iter()
     }
-    fn snapshot(&mut self, force: bool, flex: usize) {
-        if !force && !self.options.auto_snapshot_selections {
+    fn snapshot_corrections(&mut self) {
+        let outcome = self.hypotheses();
+        let first_choice = &outcome[0].intervals;
+        let final_choice = &outcome[self.nth_conversion % outcome.len()].intervals;
+        let mut i = 0;
+        let mut j = 0;
+        while i < first_choice.len() && j < final_choice.len() {
+            let hi = first_choice[i].src.end.min(final_choice[j].src.end);
+            if first_choice[i].src.end < hi {
+                let wid = self.string_table.intern(&final_choice[j].text);
+                self.com.select(Selection {
+                    start: final_choice[j].src.start,
+                    end: final_choice[j].src.end,
+                    wid,
+                    kind: SelectionKind::Manual,
+                });
+                while first_choice[i].src.end < hi {
+                    i += 1;
+                }
+            } else if final_choice[j].src.end < hi {
+                while final_choice[j].src.end < hi {
+                    let wid = self.string_table.intern(&final_choice[j].text);
+                    self.com.select(Selection {
+                        start: final_choice[j].src.start,
+                        end: final_choice[j].src.end,
+                        wid,
+                        kind: SelectionKind::Manual,
+                    });
+                    j += 1;
+                }
+            } else {
+                if first_choice[i].text != final_choice[j].text {
+                    let wid = self.string_table.intern(&final_choice[j].text);
+                    self.com.select(Selection {
+                        start: final_choice[j].src.start,
+                        end: final_choice[j].src.end,
+                        wid,
+                        kind: SelectionKind::Manual,
+                    });
+                }
+                i += 1;
+                j += 1;
+            }
+        }
+        self.nth_conversion = 0;
+        debug!("snapshot corrections: {:?}", &self.com);
+    }
+    fn snapshot(&mut self, flex: usize) {
+        if !self.options.auto_snapshot_selections {
             return;
         }
         let mut should_skip = flex;
@@ -998,6 +1045,9 @@ impl SharedState {
     }
     fn commit(&mut self) {
         self.commit_buffer.clear();
+        if self.nth_conversion != 0 {
+            self.snapshot_corrections();
+        }
         let intervals = self.conversion();
         debug!("commit {}", self.com);
         if !self.options.disable_auto_learn_phrase && self.options.auto_learn_user_history {
@@ -1009,7 +1059,6 @@ impl SharedState {
             .collect::<String>();
         self.commit_buffer.push_str(&output);
         self.com.clear();
-        self.nth_conversion = 0;
         self.last_key_behavior = EditorKeyBehavior::Commit;
     }
     fn try_auto_commit(&mut self) {
@@ -1223,10 +1272,10 @@ impl Editor {
         if self.shared.nth_conversion > 0 && self.shared.nth_conversion == orig_nth_conv {
             // Force snapshot if the user Tab multiple times and then
             // start typing or move the cursor
-            self.shared.snapshot(true, 0);
+            self.shared.snapshot_corrections();
         } else if self.shared.nth_conversion == 0 {
             // Only try to auto snapshot if we didn't change the conversion candidate
-            self.shared.snapshot(false, 5);
+            self.shared.snapshot(5);
         }
         debug!("last_key_behavior = {:?}", self.shared.last_key_behavior);
         debug!("comp: {:?}", &self.shared.com);
@@ -1541,7 +1590,7 @@ impl State for Entering {
             }
             _ => {
                 if shared.nth_conversion != 0 {
-                    shared.snapshot(true, 0);
+                    shared.snapshot_corrections();
                 }
                 match shared.options.language_mode {
                     LanguageMode::Chinese if ev.ksym == SYM_GRAVE && !ev.has_modifiers() => {
@@ -1580,7 +1629,7 @@ impl State for Entering {
                                     .as_bytes()
                                     .graphemes()
                                     .for_each(|ch| shared.com.insert(Symbol::from(ch)));
-                                shared.snapshot(false, 0);
+                                shared.snapshot(0);
                                 return self.spin_absorb();
                             }
                         }
@@ -1589,7 +1638,7 @@ impl State for Entering {
                         }
                         if let Some(symbol) = special_symbol_input(ev.ksym.to_unicode()) {
                             shared.com.insert(Symbol::from(symbol));
-                            shared.snapshot(false, 0);
+                            shared.snapshot(0);
                             return self.spin_absorb();
                         }
                         if ev.ksym.is_unicode() {
