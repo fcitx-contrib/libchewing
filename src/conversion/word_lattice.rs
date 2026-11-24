@@ -118,10 +118,6 @@ impl LatticeBuilder {
             }];
         }
 
-        if symbols.iter().any(|sym| sym.is_char()) {
-            return vec![];
-        }
-
         let end = start + symbols.len();
 
         for i in (start..end).skip(1) {
@@ -150,6 +146,10 @@ impl LatticeBuilder {
                 );
                 return vec![];
             }
+        }
+
+        if symbols.iter().any(|sym| sym.is_char()) {
+            return vec![];
         }
 
         let syllables: Vec<Syllable> = symbols
