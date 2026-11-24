@@ -843,49 +843,39 @@ impl SharedState {
     }
     fn snapshot_corrections(&mut self) {
         let outcome = self.hypotheses();
-        let first_choice = &outcome[0].intervals;
-        let final_choice = &outcome[self.nth_conversion % outcome.len()].intervals;
-        let mut i = 0;
-        let mut j = 0;
-        while i < first_choice.len() && j < final_choice.len() {
-            let hi = first_choice[i].src.end.min(final_choice[j].src.end);
-            if first_choice[i].src.end < hi {
-                let wid = self.string_table.intern(&final_choice[j].text);
-                self.com.select(Selection {
-                    start: final_choice[j].src.start,
-                    end: final_choice[j].src.end,
-                    wid,
-                    kind: SelectionKind::Manual,
-                });
-                while first_choice[i].src.end < hi {
-                    i += 1;
-                }
-            } else if final_choice[j].src.end < hi {
-                while final_choice[j].src.end < hi {
-                    let wid = self.string_table.intern(&final_choice[j].text);
-                    self.com.select(Selection {
-                        start: final_choice[j].src.start,
-                        end: final_choice[j].src.end,
-                        wid,
-                        kind: SelectionKind::Manual,
-                    });
-                    j += 1;
-                }
-            } else {
-                if first_choice[i].text != final_choice[j].text {
-                    let wid = self.string_table.intern(&final_choice[j].text);
-                    self.com.select(Selection {
-                        start: final_choice[j].src.start,
-                        end: final_choice[j].src.end,
-                        wid,
-                        kind: SelectionKind::Manual,
-                    });
-                }
-                i += 1;
-                j += 1;
-            }
+        if outcome.is_empty() {
+            return;
         }
+        let nth = self.nth_conversion % outcome.len();
         self.nth_conversion = 0;
+
+        let first = &outcome[0].intervals;
+        let final_ = &outcome[nth].intervals;
+
+        let mut i = 0usize;
+        for f in final_ {
+            // advance to the first segment whose end is past f's start
+            while i < first.len() && first[i].src.end <= f.src.start {
+                i += 1;
+            }
+
+            let unchanged = i < first.len()
+                && first[i].src.start == f.src.start
+                && first[i].src.end == f.src.end
+                && first[i].text == f.text;
+
+            if unchanged || f.src.end <= f.src.start {
+                continue;
+            }
+
+            let wid = self.string_table.intern(&f.text);
+            self.com.select(Selection {
+                start: f.src.start,
+                end: f.src.end,
+                wid,
+                kind: SelectionKind::Manual,
+            });
+        }
         debug!("snapshot corrections: {:?}", &self.com);
     }
     fn snapshot(&mut self, flex: usize) {
