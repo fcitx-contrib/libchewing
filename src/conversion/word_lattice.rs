@@ -62,10 +62,7 @@ impl Lattice {
                         wid,
                         hist_prob: f64::NEG_INFINITY,
                         user_pref: None,
-                        src: Span {
-                            start: start as u8,
-                            end: end as u8,
-                        },
+                        src: Span { start, end },
                     },
                 });
             }
@@ -115,8 +112,8 @@ impl LatticeBuilder {
                 hist_prob: f64::NEG_INFINITY,
                 user_pref: None,
                 src: Span {
-                    start: start as u8,
-                    end: (start + 1) as u8,
+                    start,
+                    end: start + 1,
                 },
             }];
         }
@@ -142,10 +139,7 @@ impl LatticeBuilder {
                     wid: selection.wid,
                     hist_prob: f64::NEG_INFINITY,
                     user_pref: None,
-                    src: Span {
-                        start: start as u8,
-                        end: end as u8,
-                    },
+                    src: Span { start, end },
                 }];
             }
             if selection.intersect_range(start, end) {
@@ -163,10 +157,7 @@ impl LatticeBuilder {
             .map(|s| s.to_syllable().unwrap_or_default())
             .collect();
 
-        let span = Span {
-            start: start as u8,
-            end: end as u8,
-        };
+        let span = Span { start, end };
 
         dict.lookup(&syllables, self.strategy)
             .iter()

@@ -22,8 +22,8 @@ impl ConversionEngine for SimpleEngine {
             if sym.is_char() {
                 intervals.push(Interval {
                     src: Span {
-                        start: i as u8,
-                        end: (i + 1) as u8,
+                        start: i,
+                        end: i + 1,
                     },
                     start: i,
                     end: i + 1,
@@ -46,8 +46,8 @@ impl ConversionEngine for SimpleEngine {
                 );
                 intervals.push(Interval {
                     src: Span {
-                        start: i as u8,
-                        end: (i + 1) as u8,
+                        start: i,
+                        end: i + 1,
                     },
                     start: i,
                     end: i + 1,
@@ -59,8 +59,8 @@ impl ConversionEngine for SimpleEngine {
             if let Some(text) = ctx.string_table.get_text(s.wid) {
                 Some(Interval {
                     src: Span {
-                        start: s.start as u8,
-                        end: s.end as u8,
+                        start: s.start,
+                        end: s.end,
                     },
                     start: s.start,
                     end: s.end,

@@ -853,8 +853,8 @@ impl SharedState {
             }
             let wid = self.string_table.intern(&interval.text);
             self.com.select(Selection {
-                start: interval.start,
-                end: interval.end,
+                start: interval.src.start,
+                end: interval.src.end,
                 wid,
                 kind: SelectionKind::Auto,
             });
@@ -1852,8 +1852,8 @@ impl Selecting {
                             for (i, ch) in interval.text.as_bytes().graphemes().enumerate() {
                                 let wid = editor.string_table.intern(ch);
                                 editor.com.select(Selection {
-                                    start: interval.start + i,
-                                    end: interval.start + i + 1,
+                                    start: interval.src.start + i,
+                                    end: interval.src.start + i + 1,
                                     wid,
                                     kind: SelectionKind::Auto,
                                 });

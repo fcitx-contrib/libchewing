@@ -105,9 +105,9 @@ impl Interval {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Span {
     /// Start offset (inclusive).
-    pub start: u8,
+    pub start: usize,
     /// End offset (exclusive).
-    pub end: u8,
+    pub end: usize,
 }
 
 impl Span {
