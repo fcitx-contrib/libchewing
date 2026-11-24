@@ -119,15 +119,20 @@ impl SearchPath {
     /// - `user_path`: a single path to the user data directory.
     pub fn from_system_path_and_user_path(sys_path: &str, user_path: &str) -> SearchPath {
         let mut paths = vec![];
-        let user_datadir = PathBuf::from(user_path);
+        let user_datadir = if user_path == ":memory:" {
+            None
+        } else {
+            let path = PathBuf::from(user_path);
+            paths.push(path.clone());
+            Some(path)
+        };
 
-        paths.push(user_datadir.clone());
         for path in sys_path.split(SEARCH_PATH_SEP) {
             paths.push(PathBuf::from(path));
         }
 
         SearchPath {
-            user_datadir: Some(user_datadir),
+            user_datadir,
             paths,
         }
     }
