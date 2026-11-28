@@ -61,6 +61,9 @@ impl Debug for StringTable {
 }
 
 impl StringTable {
+    pub(crate) const WORD_BOS: &str = "\x02";
+    pub(crate) const WORD_EOS: &str = "\x03";
+
     /// Creates an empty StringTable.
     pub fn new() -> StringTable {
         StringTable {
@@ -193,6 +196,12 @@ impl StringTable {
     ///
     /// See [StringTable::intern()] for interning a string at runtime.
     pub fn get_wid(&self, word: &str) -> Option<WordId> {
+        if word == Self::WORD_BOS {
+            return Some(WordId::BOS);
+        }
+        if word == Self::WORD_EOS {
+            return Some(WordId::EOS);
+        }
         let ro = self.inner_ro.as_ref();
         if !ro.chd.is_empty() {
             let pos = ro.chd.lookup(word);
@@ -226,7 +235,15 @@ impl StringTable {
                 let offset = wid.as_offset();
                 lock.vec.get(offset).map(|s| s.to_owned())
             }
-            _ => panic!("unsupported"),
+            _ => {
+                if wid == WordId::BOS {
+                    return Some(Self::WORD_BOS.to_owned());
+                }
+                if wid == WordId::EOS {
+                    return Some(Self::WORD_EOS.to_owned());
+                }
+                panic!("unsupported")
+            }
         }
     }
 }

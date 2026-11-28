@@ -1093,13 +1093,17 @@ impl SharedState {
                     .collect::<Vec<_>>(),
             )
         };
-        let iter = if self.options.auto_learn_new_words {
+        let mut iter = if self.options.auto_learn_new_words {
             collect_new_words(intervals, self.com.symbols())
         } else {
             collect_words(intervals)
         };
-        let mut prev: Option<(HistoryKind, String)> = None;
-        for (range, word) in iter {
+        iter.insert(0, (0..0, StringTable::WORD_BOS.to_owned()));
+        iter.push((0..0, StringTable::WORD_EOS.to_owned()));
+        for window in iter.windows(3) {
+            let (_, left) = &window[0];
+            let (range, word) = &window[1];
+            // let (_, right) = &window[2];
             let kind = if let Some(s) = selections
                 .iter()
                 .find(|s| s.is_contained_by(range.start, range.end))
@@ -1117,7 +1121,7 @@ impl SharedState {
             } else {
                 HistoryKind::Accept
             };
-            if let Some(syllables) = get_syllables(range) {
+            if let Some(syllables) = get_syllables(range.clone()) {
                 debug!(
                     "autolearn unigram {:?} as {} - {:?}",
                     &syllables, &word, uni_kind
@@ -1126,18 +1130,8 @@ impl SharedState {
                     .user_history
                     .observe_unigram(g, &syllables, &word, uni_kind);
             }
-            if let Some(prev) = prev {
-                let bi_kind = if matches!(prev.0, HistoryKind::Correct) {
-                    HistoryKind::Correct
-                } else {
-                    kind
-                };
-                debug!("autolearn bigram ({}, {}, {:?})", prev.1, word, bi_kind);
-                self.dict
-                    .user_history
-                    .observe_bigram(g, &prev.1, &word, bi_kind);
-            }
-            prev = Some((kind, word));
+            debug!("autolearn bigram ({}, {}, {:?})", left, word, kind);
+            self.dict.user_history.observe_bigram(g, left, word, kind);
             self.dirty_level += 1;
         }
     }
@@ -1149,8 +1143,8 @@ fn collect_words(intervals: &[Interval]) -> Vec<(Range<usize>, String)> {
         let pending = interval.text.clone().into_string();
         phrases.push((
             Range {
-                start: interval.start,
-                end: interval.end,
+                start: interval.src.start,
+                end: interval.src.end,
             },
             pending,
         ))
@@ -1175,15 +1169,15 @@ fn collect_new_words(intervals: &[Interval], symbols: &[Symbol]) -> Vec<(Range<u
             let pending = interval.text.clone().into_string();
             collect(
                 Range {
-                    start: interval.start,
-                    end: interval.end,
+                    start: interval.src.start,
+                    end: interval.src.end,
                 },
                 pending,
             );
         } else {
             // SAFETY: Check part len > 1
-            let start = part[0].start;
-            let end = part.last().unwrap().end;
+            let start = part[0].src.start;
+            let end = part.last().unwrap().src.end;
             let pending = part.iter().map(|it| it.text.deref()).collect();
             collect(Range { start, end }, pending);
         }

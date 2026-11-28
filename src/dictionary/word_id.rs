@@ -36,6 +36,8 @@ impl WordId {
     pub(crate) const UNKNOWN: WordId = WordId(0xFF000000);
     /// Beginning of sentence token
     pub(crate) const BOS: WordId = WordId(0xFFFFFFFF);
+    /// End of sentence token
+    pub(crate) const EOS: WordId = WordId(0xFFFFFFFE);
     pub(crate) fn as_offset(&self) -> usize {
         (self.0 & 0x00FFFFFF) as usize
     }

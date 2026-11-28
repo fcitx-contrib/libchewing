@@ -1674,6 +1674,8 @@ void test_BellInvalidSpelling()
 {
     ChewingContext *ctx;
 
+    clean_userphrase();
+
     ctx = chewing_new();
     start_testcase(ctx);
 
@@ -1691,6 +1693,8 @@ void test_BellInvalidSpelling()
 void test_ResetInvalidSpelling()
 {
     ChewingContext *ctx;
+
+    clean_userphrase();
 
     ctx = chewing_new();
     start_testcase(ctx);
