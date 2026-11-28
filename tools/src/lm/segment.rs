@@ -15,7 +15,7 @@ use chewing::{
 
 pub(crate) fn segment(static_lm: &Path, words: &Path) -> Result<()> {
     let lm = StaticLm::from_reader(File::open(static_lm)?, LoadMode::Eager)?;
-    let string_table = StringTable::open_txt(words)?;
+    let string_table = StringTable::open(words)?;
 
     let stdin = stdin().lock();
 
@@ -46,7 +46,7 @@ pub(crate) fn segment(static_lm: &Path, words: &Path) -> Result<()> {
                     let Ok(line) = work_recv.recv() else {
                         return;
                     };
-                    let lattice = Lattice::from_str(&line, |s| string_table.intern(s));
+                    let lattice = Lattice::from_str(&line, &string_table);
                     let hypotheses = decoder.decoden(DecoderCtx { hist: &hist }, lattice, 1);
                     for hyp in hypotheses {
                         let mut segmented = String::new();

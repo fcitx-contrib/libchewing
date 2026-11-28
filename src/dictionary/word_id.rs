@@ -33,6 +33,7 @@ impl From<u32> for WordId {
 impl WordId {
     pub(crate) const MIN_STATIC: u32 = 0x00000000;
     pub(crate) const MIN_RUNTIME: u32 = 0x01000000;
+    pub(crate) const MIN_RESERVED: u32 = 0xFF000000;
     pub(crate) const UNKNOWN: WordId = WordId(0xFF000000);
     /// Beginning of sentence token
     pub(crate) const BOS: WordId = WordId(0xFFFFFFFF);
@@ -44,12 +45,14 @@ impl WordId {
 }
 
 /// Identify the origin of a WordId
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum WordOrig {
     /// The word is defined in the static word list
     Static,
     /// The word is from runtime interned word list
     Runtime,
+    /// The word is a reserved token
+    Reserved,
     /// Unknown origin, might be invalid
     Unknown,
 }
@@ -60,6 +63,7 @@ impl WordId {
         match prefix {
             WordId::MIN_STATIC => WordOrig::Static,
             WordId::MIN_RUNTIME => WordOrig::Runtime,
+            WordId::MIN_RESERVED => WordOrig::Reserved,
             _ => WordOrig::Unknown,
         }
     }

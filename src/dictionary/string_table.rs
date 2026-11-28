@@ -242,7 +242,7 @@ impl StringTable {
                 if wid == WordId::EOS {
                     return Some(Self::WORD_EOS.to_owned());
                 }
-                panic!("unsupported")
+                panic!("unsupported wid: {wid:x?}")
             }
         }
     }

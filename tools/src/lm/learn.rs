@@ -63,7 +63,7 @@ fn compute_d_scores(
 }
 
 pub(crate) fn learn_lm(words: &Path, output: &Path, config: &PruningConfig) -> Result<()> {
-    let string_table = StringTable::open_txt(words)?;
+    let string_table = StringTable::open(words)?;
 
     let stdin = stdin();
     let n_threads = std::thread::available_parallelism()?.get();

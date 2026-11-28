@@ -414,7 +414,7 @@ impl StaticLmCompiler {
     /// Inserts unigram entry.
     pub fn insert_unigram(&mut self, wid: WordId, value: f64) {
         if wid.0 as usize >= self.unigrams.len() {
-            eprintln!("unigram word id too large: {}", wid);
+            eprintln!("unigram word id too large: {wid:x?}");
             return;
         }
         self.unigrams[wid.0 as usize] = value;
@@ -422,6 +422,10 @@ impl StaticLmCompiler {
 
     /// Inserts bigram entry.
     pub fn insert_bigram(&mut self, row: WordId, col: WordId, value: f64) {
+        if row.orig() == WordOrig::Reserved || col.orig() == WordOrig::Reserved {
+            eprintln!("bigram contains reserved word id: {row:x?},{col:x?}");
+            return;
+        }
         if self.matrix.contains_key(&(row, col)) {
             eprintln!("Multiple entries for ({}, {})", row, col);
             return;

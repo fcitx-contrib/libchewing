@@ -3,7 +3,7 @@ use std::{
     thread,
 };
 
-use aho_corasick::AhoCorasick;
+use aho_corasick::{AhoCorasick, MatchKind};
 use anyhow::Result;
 
 const PATTERNS: &[&str] = &[
@@ -20,6 +20,27 @@ pub(crate) fn clean() -> Result<()> {
     let (work_send, work_recv) = crossbeam_channel::bounded::<String>(n_threads * 2);
     let (result_send, result_recv) = crossbeam_channel::bounded::<String>(4096);
 
+    let extra_patterns: Vec<&str> = include_str!("wrong.txt")
+        .lines()
+        .map(str::trim_end)
+        .filter(|l| !l.is_empty())
+        .collect();
+    let extra_corrects: Vec<&str> = include_str!("correct.txt")
+        .lines()
+        .map(str::trim_end)
+        .filter(|l| !l.is_empty())
+        .collect();
+
+    let mut patterns: Vec<&str> = PATTERNS.to_vec();
+    patterns.extend(&extra_patterns);
+    let mut replace: Vec<&str> = REPLACE.to_vec();
+    replace.extend(&extra_corrects);
+
+    let ac = AhoCorasick::builder()
+        .match_kind(MatchKind::LeftmostLongest)
+        .build(&patterns)
+        .unwrap();
+
     let output_handle = thread::spawn(move || {
         let mut stdout = stdout().lock();
         loop {
@@ -32,7 +53,6 @@ pub(crate) fn clean() -> Result<()> {
     thread::scope(|s| {
         for _ in 0..n_threads {
             s.spawn(|| {
-                let ac = AhoCorasick::new(PATTERNS).unwrap();
                 loop {
                     let Ok(line) = work_recv.recv() else {
                         return;
@@ -41,7 +61,7 @@ pub(crate) fn clean() -> Result<()> {
                         continue;
                     }
                     result_send
-                        .send(ac.replace_all(&line, REPLACE))
+                        .send(ac.replace_all(&line, &replace))
                         .expect("unable to send output to stdout");
                 }
             });

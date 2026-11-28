@@ -5,7 +5,7 @@ use log::trace;
 
 use crate::{
     conversion::{Candidate, Composition, Gap, Span, Symbol},
-    dictionary::{CompositeDict, LookupStrategy, StringTable, WordId},
+    dictionary::{CompositeDict, LookupStrategy, StringTable},
     user::corrections::CorrectionMarks,
     zhuyin::{Syllable, SyllableVec},
 };
@@ -38,10 +38,7 @@ impl Lattice {
     /// # Parameters
     ///
     /// - `find_words`: A closure that maps a sub-string to a [`WordId`]
-    pub fn from_str<F>(s: &str, find_words: F) -> Lattice
-    where
-        F: Fn(&str) -> WordId,
-    {
+    pub fn from_str(s: &str, st: &StringTable) -> Lattice {
         // Cache char indexes
         let mut chars_vec: Vec<usize> = s.as_bytes().grapheme_indices().map(|ci| ci.0).collect();
         // Add end of string offset
@@ -56,17 +53,29 @@ impl Lattice {
                 let s_start = chars_vec[start];
                 let s_end = chars_vec[end];
                 let substr = &s[s_start..s_end];
-                let wid = find_words(&substr);
-                edges[start].push(Edge {
-                    end: end as u8,
-                    cand: Candidate {
-                        wid,
-                        hist_prob: f64::NEG_INFINITY,
-                        corr: CorrectionMarks::default(),
-                        user_pref: None,
-                        src: Span { start, end },
-                    },
-                });
+                if let Some(wid) = st.get_wid(substr) {
+                    edges[start].push(Edge {
+                        end: end as u8,
+                        cand: Candidate {
+                            wid,
+                            hist_prob: f64::NEG_INFINITY,
+                            corr: CorrectionMarks::default(),
+                            user_pref: None,
+                            src: Span { start, end },
+                        },
+                    });
+                } else if (end - start) == 1 {
+                    edges[start].push(Edge {
+                        end: end as u8,
+                        cand: Candidate {
+                            wid: st.intern(substr),
+                            hist_prob: f64::NEG_INFINITY,
+                            corr: CorrectionMarks::default(),
+                            user_pref: None,
+                            src: Span { start, end },
+                        },
+                    });
+                }
             }
         }
         Lattice { len, edges }
