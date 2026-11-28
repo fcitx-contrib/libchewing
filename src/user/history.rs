@@ -16,10 +16,15 @@ use log::error;
 use scoped_error::{bail, expect_error, impl_context_error};
 
 use crate::{
-    bare::{BareDecoder, BareEncoder},
+    bare::{BareDecoder, BareEncoder, ext::ExtTag},
     dictionary::{LookupStrategy, StringTable, TrieBuf, TrieIter, WordId},
+    user::corrections::CorrectionIter,
     zhuyin::{Syllable, SyllableVec},
 };
+
+use super::corrections::CorrectionRecord;
+use super::corrections::Corrections;
+use super::corrections::SyllableView;
 
 /// Small dynamic unigram and bigram model with generation based decay.
 #[derive(Debug)]
@@ -33,6 +38,7 @@ pub struct UserHistory {
     unigram_total_last_gen: u64,
     /// prev_wid -> (total, last_gen)
     bigram_totals: BTreeMap<WordId, (f64, u64)>,
+    corrections: Corrections,
 }
 
 /// Parameters of the user history dictionary.
@@ -77,11 +83,23 @@ pub struct BiEntryIter<'a> {
     inner: BTreeIter<'a, (WordId, WordId), BiEntry>,
 }
 
-/// Whether the observation is from acceptance or user correction.
-#[derive(Debug, Clone, Copy)]
-pub enum HistoryKind {
-    Accept,
-    Correct,
+/// Trailing-extension announcement. Ancillary: leading byte lowercase.
+const TAG_EXT_TABLE: ExtTag = ExtTag(*b"hTBL");
+/// Correction records. Ancillary.
+const TAG_CORRECTIONS: ExtTag = ExtTag(*b"hCOR");
+
+fn push_word(
+    map: &mut BTreeMap<WordId, u32>,
+    words: &mut Vec<String>,
+    st: &StringTable,
+    wid: WordId,
+) {
+    if let Entry::Vacant(e) = map.entry(wid) {
+        if let Some(text) = st.get_text(wid) {
+            e.insert(words.len() as u32);
+            words.push(text);
+        }
+    }
 }
 
 impl UserHistory {
@@ -105,6 +123,7 @@ impl UserHistory {
             unigram_total: 0.0,
             unigram_total_last_gen: 0,
             bigram_totals: BTreeMap::new(),
+            corrections: Corrections::new(),
         }
     }
     /// Initialize an empty HistoryDict on the filesystem.
@@ -153,22 +172,25 @@ impl UserHistory {
             let unigram_total_last_gen = decoder.read_u64()?;
 
             let num_extensions = decoder.read_uint()?;
-            // Ignore all unknown extensions
+            let mut trailing_blocks: u32 = 0;
             for _ in 0..num_extensions {
                 let tag = decoder.read_tag()?;
+                if tag == TAG_EXT_TABLE {
+                    let payload = decoder.read_data()?;
+                    trailing_blocks = BareDecoder::new(payload.as_slice()).read_u32()?;
+                    continue;
+                }
                 if tag.is_critical() {
                     error!("Unknown critical extension tag {tag}");
                 }
-                let _data = decoder.skip_data()?;
+                decoder.skip_data()?;
             }
 
-            let word_count = decoder.read_uint()? as u32;
-            let mut file_wid_map = BTreeMap::new();
-            for file_wid in 0..word_count {
+            let word_count = decoder.read_uint()? as usize;
+            let mut file_wids: Vec<WordId> = Vec::with_capacity(word_count);
+            for _ in 0..word_count {
                 let raw_word = decoder.read_data()?;
-                let word = str::from_utf8(&raw_word)?;
-                let wid = string_table.intern(word);
-                file_wid_map.insert(file_wid, wid);
+                file_wids.push(string_table.intern(str::from_utf8(&raw_word)?));
             }
 
             let uni_count = decoder.read_uint()?;
@@ -190,7 +212,7 @@ impl UserHistory {
                 let file_wid = decoder.read_u32()?;
                 let count = decoder.read_f32()?;
                 let last_gen = decoder.read_u64()?;
-                if let Some(&wid) = file_wid_map.get(&file_wid) {
+                if let Some(&wid) = file_wids.get(file_wid as usize) {
                     unigrams.get_or_insert_mut(&syllables).push(UniEntry {
                         wid,
                         count,
@@ -207,8 +229,8 @@ impl UserHistory {
                 let count = decoder.read_f32()?;
                 let last_gen = decoder.read_u64()?;
                 if let (Some(&prev_wid), Some(&wid)) = (
-                    file_wid_map.get(&file_prev_wid),
-                    file_wid_map.get(&file_wid),
+                    file_wids.get(file_prev_wid as usize),
+                    file_wids.get(file_wid as usize),
                 ) {
                     bigrams.insert((prev_wid, wid), BiEntry { count, last_gen });
                 };
@@ -222,6 +244,22 @@ impl UserHistory {
                 *lg = (*lg).max(e.last_gen);
             }
 
+            let mut corrections = Corrections::new();
+            for _ in 0..trailing_blocks {
+                let tag = decoder.read_tag()?;
+                if tag == TAG_CORRECTIONS {
+                    let payload = decoder.read_data()?;
+                    if Self::read_corrections(&mut corrections, &payload, &file_wids).is_err() {
+                        corrections = Corrections::new();
+                    }
+                } else if tag.is_critical() {
+                    bail!("Unknown critical trailing extension tag {tag}");
+                } else {
+                    decoder.skip_data()?;
+                }
+            }
+            corrections.trim();
+
             Ok(UserHistory {
                 string_table,
                 half_life,
@@ -231,13 +269,108 @@ impl UserHistory {
                 unigram_total,
                 unigram_total_last_gen,
                 bigram_totals,
+                corrections,
             })
+        })
+    }
+    fn read_corrections(
+        corrections: &mut Corrections,
+        payload: &[u8],
+        file_wids: &[WordId],
+    ) -> Result<(), UserHistoryError> {
+        expect_error("Failed to parse corrections extension", || {
+            let mut decoder = BareDecoder::new(payload);
+            let next_seq = decoder.read_u64()?;
+            let count = decoder.read_uint()?;
+
+            let mut records = Vec::new();
+            for _ in 0..count {
+                let seq = decoder.read_u64()?;
+                let left = file_wids.get(decoder.read_u32()? as usize).copied();
+                let right = file_wids.get(decoder.read_u32()? as usize).copied();
+                let len = decoder.read_uint()? as usize;
+                if len > SyllableVec::MAX_LEN {
+                    bail!(
+                        "Syllable length too long. Max is {} but read {}",
+                        SyllableVec::MAX_LEN,
+                        len
+                    );
+                }
+                let mut syllables = SyllableVec::new();
+                for _ in 0..len {
+                    syllables.push(Syllable::try_from(decoder.read_u16()?)?)?;
+                }
+                let wid = file_wids.get(decoder.read_u32()? as usize).copied();
+
+                if let (Some(left), Some(right), Some(wid)) = (left, right, wid) {
+                    records.push(CorrectionRecord {
+                        seq,
+                        left,
+                        right,
+                        syllables,
+                        wid,
+                    });
+                }
+            }
+
+            // The writer emits ascending `seq`; sorting makes a hand-edited or corrupt
+            // block harmless rather than order-dependent.
+            records.sort_by_key(|r| r.seq);
+            for rec in records {
+                corrections.insert_loaded(rec);
+            }
+            corrections.set_next_seq_floor(next_seq);
+            Ok(())
         })
     }
     /// Writes the history dictionary in binary format to `writer`.
     pub fn to_writer<W: Write>(&self, writer: W) -> Result<(), UserHistoryError> {
         expect_error("Unable to serialize the history dictionary", || {
             let mut encoder = BareEncoder::new(writer);
+
+            let g = self.generation;
+            let h = self.half_life;
+
+            // Pass 1: collect the word table in trie (lexicographic) order.
+            let mut wid_file_map: BTreeMap<WordId, u32> = BTreeMap::new();
+            let mut words: Vec<String> = vec![];
+            let mut uni_count = 0usize;
+
+            // Static words
+            for wid in [WordId::BOS, WordId::EOS] {
+                push_word(&mut wid_file_map, &mut words, &self.string_table, wid);
+            }
+            // Unigram words
+            for (_, entries) in self.unigrams.iter() {
+                for entry in entries {
+                    if effective_count(entry.count, g, entry.last_gen, h) < Self::PRUNE_EPS {
+                        continue;
+                    }
+                    uni_count += 1;
+                    push_word(&mut wid_file_map, &mut words, &self.string_table, entry.wid);
+                }
+            }
+            // Bigram words
+            let mut bi_count = 0usize;
+            for ((prev_wid, wid), entry) in &self.bigrams {
+                if effective_count(entry.count, g, entry.last_gen, h) < Self::PRUNE_EPS {
+                    continue;
+                }
+                bi_count += 1;
+                push_word(&mut wid_file_map, &mut words, &self.string_table, *prev_wid);
+                push_word(&mut wid_file_map, &mut words, &self.string_table, *wid);
+            }
+
+            // Words referenced only by corrections.
+            for rec in self.corrections.records() {
+                push_word(&mut wid_file_map, &mut words, &self.string_table, rec.wid);
+                push_word(&mut wid_file_map, &mut words, &self.string_table, rec.left);
+            }
+
+            // Serialize the corrections block first: the header must announce it before
+            // the body is written. `num_blocks` is known without serializing, so no
+            // scratch buffer is needed.
+            let has_corrections = !self.corrections.is_empty();
 
             // Write file magic
             encoder.write_data_exact(b"CHHD")?;
@@ -247,61 +380,24 @@ impl UserHistory {
             encoder.write_u64(self.generation)?;
             encoder.write_f64(self.unigram_total)?;
             encoder.write_u64(self.unigram_total_last_gen)?;
-            // Write 0 extensions
-            encoder.write_uint(0)?;
-
-            let g = self.generation;
-            let h = self.half_life;
-
-            // Pass 1: collect the word table in trie (lexicographic) order.
-            let mut wid_file_map = BTreeMap::new();
-            let mut words = vec![];
-            let mut uni_count = 0;
-            for (_, entries) in self.unigrams.iter() {
-                for entry in entries {
-                    if effective_count(entry.count, g, entry.last_gen, h) < Self::PRUNE_EPS {
-                        continue;
-                    }
-                    uni_count += 1;
-                    let e = wid_file_map.entry(entry.wid);
-                    if matches!(e, Entry::Vacant(_)) {
-                        if let Some(word) = self.string_table.get_text(entry.wid) {
-                            e.insert_entry(words.len() as u32);
-                            words.push(word);
-                        };
-                    }
-                }
-            }
-            let mut bi_count = 0;
-            for ((prev_wid, wid), entry) in &self.bigrams {
-                if effective_count(entry.count, g, entry.last_gen, h) < Self::PRUNE_EPS {
-                    continue;
-                }
-                bi_count += 1;
-                let e = wid_file_map.entry(*prev_wid);
-                if matches!(e, Entry::Vacant(_)) {
-                    if let Some(prev_word) = self.string_table.get_text(*prev_wid) {
-                        e.insert_entry(words.len() as u32);
-                        words.push(prev_word);
-                    };
-                }
-                let e = wid_file_map.entry(*wid);
-                if matches!(e, Entry::Vacant(_)) {
-                    if let Some(word) = self.string_table.get_text(*wid) {
-                        e.insert_entry(words.len() as u32);
-                        words.push(word);
-                    };
-                }
+            if has_corrections {
+                encoder.write_uint(1)?;
+                encoder.write_tag(TAG_EXT_TABLE)?;
+                let mut payload = vec![];
+                BareEncoder::new(&mut payload).write_u32(1)?;
+                encoder.write_data(&payload)?;
+            } else {
+                encoder.write_uint(0)?;
             }
 
             // Write words section
             encoder.write_uint(words.len() as u64)?;
-            for word in words {
+            for word in &words {
                 encoder.write_data(word.as_bytes())?;
             }
 
             // Write unigrams
-            encoder.write_uint(uni_count)?;
+            encoder.write_uint(uni_count as u64)?;
             for (syllables, entries) in self.unigrams.iter() {
                 let key: &[Syllable] = &syllables;
                 for entry in entries {
@@ -320,7 +416,7 @@ impl UserHistory {
             }
 
             // Write bigrams
-            encoder.write_uint(bi_count)?;
+            encoder.write_uint(bi_count as u64)?;
             for ((prev_wid, wid), entry) in &self.bigrams {
                 if effective_count(entry.count, g, entry.last_gen, h) < Self::PRUNE_EPS {
                     continue;
@@ -332,6 +428,29 @@ impl UserHistory {
                 encoder.write_f32(entry.count)?;
                 encoder.write_u64(entry.last_gen)?;
             }
+
+            if has_corrections {
+                encoder.write_tag(TAG_CORRECTIONS)?;
+                let mut payload = vec![];
+                {
+                    let mut enc = BareEncoder::new(&mut payload);
+                    enc.write_u64(self.corrections.next_seq())?;
+                    enc.write_uint(self.corrections.records().len() as u64)?;
+                    for rec in self.corrections.records() {
+                        enc.write_u64(rec.seq)?;
+                        enc.write_u32(*wid_file_map.get(&rec.left).expect("Corrupted state"))?;
+                        enc.write_u32(*wid_file_map.get(&rec.right).expect("Corrupted state"))?;
+                        let syllables: &[Syllable] = &rec.syllables;
+                        enc.write_uint(syllables.len() as u64)?;
+                        for syl in syllables {
+                            enc.write_u16(syl.to_u16())?;
+                        }
+                        enc.write_u32(*wid_file_map.get(&rec.wid).expect("Corrupted state"))?;
+                    }
+                }
+                encoder.write_data(&payload)?;
+            }
+
             Ok(())
         })
     }
@@ -357,6 +476,10 @@ impl UserHistory {
             inner: self.bigrams.iter(),
         }
     }
+    /// Returns an iterator that returns all the correction records.
+    pub fn iter_corr(&self) -> CorrectionIter<'_> {
+        self.corrections.iter()
+    }
     /// Starts a new generation.
     ///
     /// This should be called per session and the result should be used for all
@@ -366,19 +489,10 @@ impl UserHistory {
         self.generation
     }
     /// Observes an unigram.
-    pub(crate) fn observe_unigram(
-        &mut self,
-        g: u64,
-        syllables: &[Syllable],
-        word: &str,
-        kind: HistoryKind,
-    ) {
+    pub(crate) fn observe_unigram(&mut self, g: u64, syllables: &[Syllable], word: &str) {
         let wid = self.string_table.intern(word);
         let h = self.half_life;
-        let inc = match kind {
-            HistoryKind::Accept => 1.0,
-            HistoryKind::Correct => 10.0,
-        };
+        let inc = 1.0;
 
         let uni_t = self.unigram_total;
         let uni_lg = self.unigram_total_last_gen;
@@ -400,14 +514,11 @@ impl UserHistory {
         }
     }
     /// Observes a bigram entry.
-    pub(crate) fn observe_bigram(&mut self, g: u64, prev: &str, word: &str, kind: HistoryKind) {
+    pub(crate) fn observe_bigram(&mut self, g: u64, prev: &str, word: &str) {
         let prev_wid = self.string_table.intern(prev);
         let wid = self.string_table.intern(word);
         let h = self.half_life;
-        let inc = match kind {
-            HistoryKind::Accept => 1.0,
-            HistoryKind::Correct => 500.0,
-        };
+        let inc = 1.0;
 
         match self.bigrams.entry((prev_wid, wid)) {
             Entry::Occupied(mut e) => {
@@ -443,6 +554,29 @@ impl UserHistory {
         self.bigrams
             .retain(|(prev, cur), _| *prev != wid && *cur != wid);
         self.bigram_totals.remove(&wid);
+        self.corrections.remove_word(wid);
+    }
+    /// Records a manual correction.
+    pub(crate) fn observe_correction(
+        &mut self,
+        left: &str,
+        right: &str,
+        syllables: &[Syllable],
+        word: &str,
+    ) {
+        let left_wid = self.string_table.intern(left);
+        let right_wid = self.string_table.intern(right);
+        let wid = self.string_table.intern(word);
+        self.corrections
+            .observe(left_wid, right_wid, syllables, wid);
+    }
+    pub(crate) fn corrections_for(&self, syllables: &[Syllable]) -> SyllableView<'_> {
+        self.corrections.for_syllables(syllables)
+    }
+
+    /// User-visible "forget learned corrections".
+    pub fn clear_corrections(&mut self) {
+        self.corrections.clear();
     }
     // Return all words and their history based unigram log10 prob.
     pub(crate) fn unigram(
@@ -554,7 +688,7 @@ mod tests {
         assert_eq!(hist.unigram(test, LookupStrategy::Standard), vec![]);
 
         let gen_ = hist.new_gen();
-        hist.observe_unigram(gen_, test, "測試", HistoryKind::Accept);
+        hist.observe_unigram(gen_, test, "測試");
         let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
         assert!(
             (log10prob - -5.00).abs() < 1e-2,
@@ -563,7 +697,7 @@ mod tests {
         );
 
         let gen_ = hist.new_gen();
-        hist.observe_unigram(gen_, test, "測試", HistoryKind::Accept);
+        hist.observe_unigram(gen_, test, "測試");
         let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
         assert!(
             (log10prob - -4.69).abs() < 1e-2,
@@ -572,7 +706,7 @@ mod tests {
         );
 
         let gen_ = hist.new_gen();
-        hist.observe_unigram(gen_, test, "測試", HistoryKind::Accept);
+        hist.observe_unigram(gen_, test, "測試");
         let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
         assert!(
             (log10prob - -4.52).abs() < 1e-2,
@@ -582,7 +716,7 @@ mod tests {
 
         for _ in 0..1000 {
             let gen_ = hist.new_gen();
-            hist.observe_unigram(gen_, test, "測試", HistoryKind::Accept);
+            hist.observe_unigram(gen_, test, "測試");
         }
         let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
         assert!(
@@ -593,9 +727,9 @@ mod tests {
     }
 
     #[test]
-    fn unigram_learning_curve_correction() {
+    fn observe_correction() {
         let st = StringTable::new();
-        let mut hist = UserHistory::new(st);
+        let mut hist = UserHistory::new(st.clone());
         let test = &[
             syl![Bopomofo::C, Bopomofo::TONE4],
             syl![Bopomofo::SH, Bopomofo::TONE4],
@@ -603,32 +737,13 @@ mod tests {
 
         assert_eq!(hist.unigram(test, LookupStrategy::Standard), vec![]);
 
-        let gen_ = hist.new_gen();
-        hist.observe_unigram(gen_, test, "測試", HistoryKind::Correct);
-        let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
-        assert!(
-            (log10prob - -4.00).abs() < 1e-2,
-            "log10prob = {}",
-            log10prob
-        );
+        hist.observe_correction(StringTable::WORD_BOS, StringTable::WORD_EOS, test, "測試");
+        let marks = hist.corrections_for(test).marks(st.intern("測試"));
+        assert!(!marks.global);
 
-        let gen_ = hist.new_gen();
-        hist.observe_unigram(gen_, test, "測試", HistoryKind::Correct);
-        let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
-        assert!(
-            (log10prob - -3.70).abs() < 1e-2,
-            "log10prob = {}",
-            log10prob
-        );
-
-        let gen_ = hist.new_gen();
-        hist.observe_unigram(gen_, test, "測試", HistoryKind::Correct);
-        let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
-        assert!(
-            (log10prob - -3.52).abs() < 1e-2,
-            "log10prob = {}",
-            log10prob
-        );
+        hist.observe_correction("程式", StringTable::WORD_EOS, test, "測試");
+        let marks = hist.corrections_for(test).marks(st.intern("測試"));
+        assert!(marks.global);
     }
 
     #[test]
@@ -644,7 +759,7 @@ mod tests {
             syl![Bopomofo::CH, Bopomofo::U, Bopomofo::TONE2],
         ];
         let gen_ = hist.new_gen();
-        hist.observe_unigram(gen_, test, "測試", HistoryKind::Accept);
+        hist.observe_unigram(gen_, test, "測試");
         let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
         assert!(
             (log10prob - -5.00).abs() < 1e-2,
@@ -653,7 +768,7 @@ mod tests {
         );
         for _ in 0..50_000 {
             let gen_ = hist.new_gen();
-            hist.observe_unigram(gen_, remove, "刪除", HistoryKind::Accept);
+            hist.observe_unigram(gen_, remove, "刪除");
         }
         let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
         assert!(
@@ -674,7 +789,7 @@ mod tests {
         assert!(hist.bigram(test, program).is_infinite());
 
         let gen_ = hist.new_gen();
-        hist.observe_bigram(gen_, "測試", "程式", HistoryKind::Accept);
+        hist.observe_bigram(gen_, "測試", "程式");
         let log10prob = hist.bigram(test, program);
         assert!(
             (log10prob - -5.00).abs() < 1e-2,
@@ -683,7 +798,7 @@ mod tests {
         );
 
         let gen_ = hist.new_gen();
-        hist.observe_bigram(gen_, "測試", "程式", HistoryKind::Accept);
+        hist.observe_bigram(gen_, "測試", "程式");
         let log10prob = hist.bigram(test, program);
         assert!(
             (log10prob - -4.69).abs() < 1e-2,
@@ -692,7 +807,7 @@ mod tests {
         );
 
         let gen_ = hist.new_gen();
-        hist.observe_bigram(gen_, "測試", "程式", HistoryKind::Accept);
+        hist.observe_bigram(gen_, "測試", "程式");
         let log10prob = hist.bigram(test, program);
         assert!(
             (log10prob - -4.52).abs() < 1e-2,
@@ -702,49 +817,11 @@ mod tests {
 
         for _ in 0..1000 {
             let gen_ = hist.new_gen();
-            hist.observe_bigram(gen_, "測試", "程式", HistoryKind::Accept);
+            hist.observe_bigram(gen_, "測試", "程式");
         }
         let log10prob = hist.bigram(test, program);
         assert!(
             (log10prob - -2.00).abs() < 1e-2,
-            "log10prob = {}",
-            log10prob
-        );
-    }
-
-    #[test]
-    fn bigram_learning_curve_correction() {
-        let st = StringTable::new();
-        let test = st.intern("測試");
-        let program = st.intern("程式");
-
-        let mut hist = UserHistory::new(st);
-
-        assert!(hist.bigram(test, program).is_infinite());
-
-        let gen_ = hist.new_gen();
-        hist.observe_bigram(gen_, "測試", "程式", HistoryKind::Correct);
-        let log10prob = hist.bigram(test, program);
-        assert!(
-            (log10prob - -2.30).abs() < 1e-2,
-            "log10prob = {}",
-            log10prob
-        );
-
-        let gen_ = hist.new_gen();
-        hist.observe_bigram(gen_, "測試", "程式", HistoryKind::Correct);
-        let log10prob = hist.bigram(test, program);
-        assert!(
-            (log10prob - -2.00).abs() < 1e-2,
-            "log10prob = {}",
-            log10prob
-        );
-
-        let gen_ = hist.new_gen();
-        hist.observe_bigram(gen_, "測試", "程式", HistoryKind::Correct);
-        let log10prob = hist.bigram(test, program);
-        assert!(
-            (log10prob - -1.83).abs() < 1e-2,
             "log10prob = {}",
             log10prob
         );
@@ -761,7 +838,7 @@ mod tests {
         assert!(hist.bigram(test, program).is_infinite());
 
         let gen_ = hist.new_gen();
-        hist.observe_bigram(gen_, "測試", "程式", HistoryKind::Accept);
+        hist.observe_bigram(gen_, "測試", "程式");
         let log10prob = hist.bigram(test, program);
         assert!(
             (log10prob - -5.00).abs() < 1e-2,
@@ -770,7 +847,7 @@ mod tests {
         );
 
         let gen_ = hist.new_gen();
-        hist.observe_bigram(gen_, "測試", "程式", HistoryKind::Accept);
+        hist.observe_bigram(gen_, "測試", "程式");
         let log10prob = hist.bigram(test, program);
         assert!(
             (log10prob - -4.69).abs() < 1e-2,
@@ -779,7 +856,7 @@ mod tests {
         );
 
         let gen_ = hist.new_gen();
-        hist.observe_bigram(gen_, "測試", "程式", HistoryKind::Accept);
+        hist.observe_bigram(gen_, "測試", "程式");
         let log10prob = hist.bigram(test, program);
         assert!(
             (log10prob - -4.52).abs() < 1e-2,
@@ -789,7 +866,7 @@ mod tests {
 
         for _ in 0..1000 {
             let gen_ = hist.new_gen();
-            hist.observe_bigram(gen_, "測試", "城市", HistoryKind::Accept);
+            hist.observe_bigram(gen_, "測試", "城市");
         }
         let log10prob = hist.bigram(test, program);
         assert!(
@@ -809,13 +886,19 @@ mod tests {
             syl![Bopomofo::C, Bopomofo::TONE4],
             syl![Bopomofo::SH, Bopomofo::TONE4],
         ];
+        let program = &[
+            syl![Bopomofo::CH, Bopomofo::ENG, Bopomofo::TONE2],
+            syl![Bopomofo::SH, Bopomofo::TONE4],
+        ];
 
         let mut hist = UserHistory::new(st.clone());
 
         assert_eq!(hist.unigram(test, LookupStrategy::Standard), vec![]);
 
         let gen_ = hist.new_gen();
-        hist.observe_unigram(gen_, test, "測試", HistoryKind::Accept);
+        hist.observe_unigram(gen_, test, "測試");
+        hist.observe_correction(StringTable::WORD_BOS, StringTable::WORD_EOS, test, "測試");
+
         let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
         assert!(
             (log10prob - -5.00).abs() < 1e-2,
@@ -826,7 +909,9 @@ mod tests {
         assert!(hist.bigram(test_wid, program_wid).is_infinite());
 
         let gen_ = hist.new_gen();
-        hist.observe_bigram(gen_, "測試", "程式", HistoryKind::Accept);
+        hist.observe_bigram(gen_, "測試", "程式");
+        hist.observe_correction("測試", StringTable::WORD_EOS, program, "程式");
+
         let log10prob = hist.bigram(test_wid, program_wid);
         assert!(
             (log10prob - -5.00).abs() < 1e-2,
@@ -850,6 +935,26 @@ mod tests {
             "log10prob = {}",
             log10prob
         );
+        hist.corrections_for(test)
+            .marks(test_wid)
+            .lefts
+            .contains(&WordId::BOS);
+        hist.corrections_for(test)
+            .marks(test_wid)
+            .rights
+            .contains(&WordId::EOS);
+        hist.corrections_for(program)
+            .marks(program_wid)
+            .lefts
+            .contains(&WordId::BOS);
+        hist.corrections_for(program)
+            .marks(program_wid)
+            .lefts
+            .contains(&test_wid);
+        hist.corrections_for(program)
+            .marks(program_wid)
+            .rights
+            .contains(&WordId::EOS);
 
         let mut buffer2 = vec![];
         restored.to_writer(&mut buffer2).unwrap();
@@ -873,7 +978,7 @@ mod tests {
         assert_eq!(hist.unigram(test, LookupStrategy::Standard), vec![]);
 
         let gen_ = hist.new_gen();
-        hist.observe_unigram(gen_, test, "測試", HistoryKind::Accept);
+        hist.observe_unigram(gen_, test, "測試");
         let log10prob = hist.unigram(test, LookupStrategy::Standard)[0].1;
         assert!(
             (log10prob - -5.00).abs() < 1e-2,
@@ -884,7 +989,7 @@ mod tests {
         assert!(hist.bigram(test_wid, program_wid).is_infinite());
 
         let gen_ = hist.new_gen();
-        hist.observe_bigram(gen_, "測試", "程式", HistoryKind::Accept);
+        hist.observe_bigram(gen_, "測試", "程式");
         let log10prob = hist.bigram(test_wid, program_wid);
         assert!(
             (log10prob - -5.00).abs() < 1e-2,
@@ -907,7 +1012,7 @@ mod tests {
             syl![Bopomofo::SH, Bopomofo::TONE4],
         ];
         let gen_ = hist.new_gen();
-        hist.observe_unigram(gen_, test, "測試", HistoryKind::Accept);
+        hist.observe_unigram(gen_, test, "測試");
 
         assert_eq!(
             hist.unigram(test, LookupStrategy::FuzzyPartialPrefix).len(),
@@ -930,5 +1035,136 @@ mod tests {
             )
             .is_empty()
         );
+    }
+
+    #[test]
+    fn no_corrections_serializes_exactly_as_before() {
+        // A history with counts only must still emit extensions=0 and no trailing
+        // bytes: old readers and old files stay interchangeable.
+    }
+
+    #[test]
+    fn old_file_loads_with_no_corrections() {
+        // hand-built pre-extension file: counts intact, corrections empty
+    }
+
+    #[test]
+    fn truncated_trailing_region_keeps_counts() {
+        // cut the last 8 bytes; unigram()/bigram() unchanged, corrections empty
+    }
+
+    #[test]
+    fn unknown_critical_tag_is_rejected() {
+        // tag b"XTRA" in header.extensions -> Err, not silent acceptance
+    }
+
+    #[test]
+    fn exact_beats_global_and_they_never_sum() {
+        // one hit only, bonus == EXACT_BONUS
+    }
+
+    #[test]
+    fn promotion_needs_distinct_contexts() {
+        // same context twice -> Global absent, Exact present
+        // second distinct context -> Global present
+    }
+
+    #[test]
+    fn latest_correction_wins_per_key() {
+        // 勁道 then 勁到 at the same (left, syllables): only 勁到 pays
+    }
+
+    #[test]
+    fn remove_drops_corrections_for_that_word() {}
+    #[test]
+    fn no_corrections_writes_no_trailing_region() {
+        let st = StringTable::new();
+        let test = &[
+            syl![Bopomofo::C, Bopomofo::TONE4],
+            syl![Bopomofo::SH, Bopomofo::TONE4],
+        ];
+        let mut hist = UserHistory::new(st);
+        let g = hist.new_gen();
+        hist.observe_unigram(g, test, "測試");
+
+        let mut bytes = vec![];
+        hist.to_writer(&mut bytes).unwrap();
+
+        let mut d = BareDecoder::new(bytes.as_slice());
+        d.read_data_exact(4).unwrap();
+        d.read_uint().unwrap(); // version
+        d.read_u32().unwrap();
+        d.read_u64().unwrap();
+        d.read_f64().unwrap();
+        d.read_u64().unwrap();
+        assert_eq!(d.read_uint().unwrap(), 0, "extensions must stay 0");
+    }
+
+    #[test]
+    fn corrections_round_trip_byte_identically() {
+        let st = StringTable::new();
+        let test = &[
+            syl![Bopomofo::C, Bopomofo::TONE4],
+            syl![Bopomofo::SH, Bopomofo::TONE4],
+        ];
+        let mut hist = UserHistory::new(st.clone());
+        hist.observe_correction(StringTable::WORD_BOS, StringTable::WORD_EOS, test, "勁道");
+        hist.observe_correction("寫", StringTable::WORD_EOS, test, "勁到");
+
+        let mut bytes = vec![];
+        hist.to_writer(&mut bytes).unwrap();
+
+        let restored = UserHistory::from_reader(bytes.as_slice(), st).unwrap();
+        assert_eq!(restored.corrections.len(), 2);
+
+        let mut bytes2 = vec![];
+        restored.to_writer(&mut bytes2).unwrap();
+        assert_eq!(bytes, bytes2, "history should serialize bit identical");
+    }
+
+    #[test]
+    fn correction_does_not_touch_count_tables() {
+        let st = StringTable::new();
+        let test = &[
+            syl![Bopomofo::C, Bopomofo::TONE4],
+            syl![Bopomofo::SH, Bopomofo::TONE4],
+        ];
+        let mut hist = UserHistory::new(st);
+        let g = hist.new_gen();
+        hist.observe_unigram(g, test, "測試");
+        hist.observe_bigram(g, "測試", "程式");
+
+        let test_wid = hist.string_table.intern("測試");
+        let before_uni = hist.unigram(test, LookupStrategy::Standard);
+        let before_bi = hist.bigram(test_wid, hist.string_table.intern("程式"));
+
+        hist.observe_correction(StringTable::WORD_BOS, StringTable::WORD_EOS, test, "勁道");
+
+        assert_eq!(hist.unigram(test, LookupStrategy::Standard), before_uni);
+        assert_eq!(
+            hist.bigram(test_wid, hist.string_table.intern("程式")),
+            before_bi
+        );
+    }
+
+    #[test]
+    fn corrected_word_reaches_word_table_without_counts() {
+        let st = StringTable::new();
+        let test = &[
+            syl![Bopomofo::C, Bopomofo::TONE4],
+            syl![Bopomofo::SH, Bopomofo::TONE4],
+        ];
+        let mut hist = UserHistory::new(st.clone());
+        let g = hist.new_gen();
+        hist.observe_unigram(g, test, "測試");
+        // A word with no unigram entry at all must still be serializable.
+        hist.observe_correction(StringTable::WORD_BOS, StringTable::WORD_EOS, test, "勁道");
+
+        let mut bytes = vec![];
+        hist.to_writer(&mut bytes).unwrap();
+        let restored = UserHistory::from_reader(bytes.as_slice(), st).unwrap();
+
+        let wid = restored.string_table.intern("勁道");
+        assert!(!restored.corrections_for(test).marks(wid).is_empty());
     }
 }

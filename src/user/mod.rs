@@ -1,5 +1,6 @@
 //! User history and dictionary.
 
+pub mod corrections;
 pub mod dict;
 pub mod history;
 pub mod migrate;

@@ -140,7 +140,21 @@ impl Decoder {
             None => 0,
         };
         let manual_gain = raw_user_pref as f64 / 100.0;
-        cost - MANUAL_BOOST_FACTOR * manual_gain
+        let corr_bonus = correction_bonus(w1, w2, cost);
+        cost - MANUAL_BOOST_FACTOR * manual_gain - corr_bonus
+    }
+}
+
+#[inline]
+fn correction_bonus(w1: &Candidate, w2: &Candidate, cost: f64) -> f64 {
+    if w2.corr.lefts.contains(&w1.wid) {
+        EXACT_BONUS.max(cost)
+    } else if w1.corr.rights.contains(&w2.wid) {
+        EXACT_BONUS.max(cost)
+    } else if w2.corr.global {
+        GLOBAL_BONUS.max(cost)
+    } else {
+        0.0
     }
 }
 
@@ -149,6 +163,8 @@ const LOG10_LAMBDA_HIST_UNIGRAM: f64 = -0.221849;
 const LOG10_LAMBDA_BASE_UNIGRAM: f64 = -0.30103;
 const LOG10_LAMBDA_HIST_BIGRAM: f64 = -0.221849;
 const LOG10_LAMBDA_BASE_BIGRAM: f64 = -0.30103;
+const EXACT_BONUS: f64 = 10.0;
+const GLOBAL_BONUS: f64 = 5.0;
 
 #[inline]
 fn log10_sum_exp(a: f64, b: f64) -> f64 {
@@ -290,12 +306,14 @@ mod test {
             Candidate, Hypothesis, Lattice, Span, decoder::find_k_paths, word_lattice::Edge,
         },
         dictionary::WordId,
+        user::corrections::CorrectionMarks,
     };
 
     fn word(wid: u32) -> Candidate {
         Candidate {
             wid: WordId(wid),
             hist_prob: 0.0,
+            corr: CorrectionMarks::default(),
             user_pref: None,
             src: Span::default(),
         }

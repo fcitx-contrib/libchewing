@@ -38,7 +38,7 @@ use crate::{
     },
     lm::{LoadMode, StaticDict, StaticLm},
     path::SearchPath,
-    user::{UserDict, UserHistory, history::HistoryKind, migrate_v3_to_v4, should_migrate_from_v3},
+    user::{UserDict, UserHistory, migrate_v3_to_v4, should_migrate_from_v3},
     zhuyin::Syllable,
 };
 
@@ -992,11 +992,14 @@ impl SharedState {
             self.dict.user_dict.insert(syllables, phrase);
 
             let new_gen = self.dict.user_history.new_gen();
-            self.dict.user_history.observe_unigram(
-                new_gen,
+            self.dict
+                .user_history
+                .observe_unigram(new_gen, syllables, phrase);
+            self.dict.user_history.observe_correction(
+                StringTable::WORD_BOS,
+                StringTable::WORD_EOS,
                 syllables,
                 phrase,
-                HistoryKind::Correct,
             );
             self.dirty_level += 1;
             Ok(())
@@ -1103,35 +1106,24 @@ impl SharedState {
         for window in iter.windows(3) {
             let (_, left) = &window[0];
             let (range, word) = &window[1];
-            // let (_, right) = &window[2];
-            let kind = if let Some(s) = selections
-                .iter()
-                .find(|s| s.is_contained_by(range.start, range.end))
-            {
-                match s.kind {
-                    SelectionKind::Auto => HistoryKind::Accept,
-                    SelectionKind::Manual => HistoryKind::Correct,
-                }
-            } else {
-                HistoryKind::Accept
-            };
-            // special case single interval correction
-            let uni_kind = if intervals.len() == 1 {
-                kind
-            } else {
-                HistoryKind::Accept
-            };
+            let (_, right) = &window[2];
             if let Some(syllables) = get_syllables(range.clone()) {
-                debug!(
-                    "autolearn unigram {:?} as {} - {:?}",
-                    &syllables, &word, uni_kind
-                );
-                self.dict
-                    .user_history
-                    .observe_unigram(g, &syllables, &word, uni_kind);
+                debug!("autolearn unigram {:?} as {}", &syllables, &word);
+                self.dict.user_history.observe_unigram(g, &syllables, &word);
+                if selections.iter().any(|s| {
+                    s.is_contained_by(range.start, range.end) && s.kind == SelectionKind::Manual
+                }) {
+                    debug!(
+                        "record correction ({}, ({:?}, {}), {})",
+                        left, syllables, &word, right
+                    );
+                    self.dict
+                        .user_history
+                        .observe_correction(left, right, &syllables, word);
+                }
             }
-            debug!("autolearn bigram ({}, {}, {:?})", left, word, kind);
-            self.dict.user_history.observe_bigram(g, left, word, kind);
+            debug!("autolearn bigram ({}, {})", left, word);
+            self.dict.user_history.observe_bigram(g, left, word);
             self.dirty_level += 1;
         }
     }

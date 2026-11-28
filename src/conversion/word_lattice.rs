@@ -6,6 +6,7 @@ use log::trace;
 use crate::{
     conversion::{Candidate, Composition, Gap, Span, Symbol},
     dictionary::{CompositeDict, LookupStrategy, StringTable, WordId},
+    user::corrections::CorrectionMarks,
     zhuyin::{Syllable, SyllableVec},
 };
 
@@ -61,6 +62,7 @@ impl Lattice {
                     cand: Candidate {
                         wid,
                         hist_prob: f64::NEG_INFINITY,
+                        corr: CorrectionMarks::default(),
                         user_pref: None,
                         src: Span { start, end },
                     },
@@ -110,6 +112,7 @@ impl LatticeBuilder {
             return vec![Candidate {
                 wid: self.string_table.intern(&sym),
                 hist_prob: f64::NEG_INFINITY,
+                corr: CorrectionMarks::default(),
                 user_pref: None,
                 src: Span {
                     start,
@@ -134,6 +137,7 @@ impl LatticeBuilder {
                 return vec![Candidate {
                     wid: selection.wid,
                     hist_prob: f64::NEG_INFINITY,
+                    corr: CorrectionMarks::default(),
                     user_pref: None,
                     src: Span { start, end },
                 }];

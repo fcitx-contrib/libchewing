@@ -1,7 +1,10 @@
 use std::fmt::Display;
 use std::io::Read;
+use std::io::Write;
 
 use scoped_error::expect_error;
+
+use crate::bare::BareEncoder;
 
 use super::BareDecoder;
 use super::BareError;
@@ -24,12 +27,22 @@ impl Display for ExtTag {
         }
     }
 }
+
 impl<R: Read> BareDecoder<R> {
     pub(crate) fn read_tag(&mut self) -> Result<ExtTag, BareError> {
         expect_error("Failed to decode extension tag from buffer", || {
             let data = self.read_u32()?.to_le_bytes();
             let tag = ExtTag(data);
             Ok(tag)
+        })
+    }
+}
+
+impl<W: Write> BareEncoder<W> {
+    pub(crate) fn write_tag(&mut self, tag: ExtTag) -> Result<(), BareError> {
+        expect_error("Failed to write extension tag to buffer", || {
+            self.write_data_exact(&tag.0)?;
+            Ok(())
         })
     }
 }

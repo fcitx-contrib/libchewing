@@ -111,5 +111,18 @@ fn dump_hist_csv(
             writeln!(sink, "{} {},{},{}", txt1, txt2, entry.count, entry.last_gen)?;
         }
     }
+    writeln!(sink, "# ======== corrections ========")?;
+    for corr in hist.iter_corr() {
+        if let Some(left) = st.get_text(corr.left)
+            && let Some(right) = st.get_text(corr.right)
+            && let Some(word) = st.get_text(corr.wid)
+        {
+            writeln!(
+                sink,
+                "{},{},{},{},{}",
+                corr.seq, left, right, corr.syllables, word
+            )?;
+        }
+    }
     Ok(())
 }

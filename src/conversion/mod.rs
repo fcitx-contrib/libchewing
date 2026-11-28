@@ -14,6 +14,7 @@ pub(crate) use self::symbol::{full_width_symbol_input, special_symbol_input};
 pub use self::word_lattice::{Lattice, LatticeBuilder};
 use crate::{
     dictionary::{CompositeDict, StringTable, WordId},
+    user::corrections::CorrectionMarks,
     zhuyin::Syllable,
 };
 
@@ -130,6 +131,7 @@ impl Span {
 pub struct Candidate {
     pub wid: WordId,
     pub hist_prob: f64,
+    pub corr: CorrectionMarks,
     pub user_pref: Option<i8>,
     pub src: Span,
 }

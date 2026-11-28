@@ -117,6 +117,11 @@ type StaticLMIndexV1 {
 
 # history_dict.bin
 # ============================================
+#
+#   CHHD | HistoryDictFileV1 | <num_blocks x Extension>
+#
+# The trailing region exists only when `HistoryDictHeader.extensions`
+# contains an `hTBL` announcement.
 
 type HistoryDictFileMagic struct {
     magic: data[4]               # CHHD
@@ -164,4 +169,30 @@ type HistoryDictBigramEntry struct {
 
 type HistoryDictWords struct {
     records: list<str>
+}
+
+# Tag `hTBL`, ancillary.
+#
+# Payload indicates that there are `num_blocks` Extension records after `bigrams`.
+type HistoryDictExtensionTable struct {
+    num_blocks: u32
+}
+
+# Tag `hCOR`, ancillary.
+#
+# Manual correction records. A correction is recorded only when the user picks
+# a word other than the decoder's top-1 candidate.
+#
+# Records are sorted ascending by `seq`.
+type HistoryDictCorrectionsV1 struct {
+    next_seq: u64
+    records: list<HistoryDictCorrection>
+}
+
+type HistoryDictCorrection struct {
+    seq: u64
+    left_file_wid: u32
+    right_file_wid: u32
+    syllables: list<u16>
+    file_wid: u32
 }

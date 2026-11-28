@@ -34,7 +34,7 @@ impl ConversionEngine for SimpleEngine {
                     .dict
                     .lookup(&[sym.to_syllable().unwrap()], LookupStrategy::Standard)
                     .first()
-                    .copied();
+                    .cloned();
                 let phrase_str = phrase.map_or_else(
                     || sym.to_syllable().unwrap().to_string(),
                     |cand| {

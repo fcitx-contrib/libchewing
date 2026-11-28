@@ -2,7 +2,7 @@ use crate::{
     conversion::{Candidate, Span},
     dictionary::{LookupStrategy, WordId, WordVariant},
     lm::StaticDict,
-    user::{UserDict, UserHistory},
+    user::{UserDict, UserHistory, corrections::CorrectionMarks},
     zhuyin::Syllable,
 };
 
@@ -15,12 +15,14 @@ pub struct CompositeDict {
 }
 
 /// Result from combined dictionary lookup.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct CompositeEntry {
     /// Entry word.
     pub wid: WordId,
     /// Entry log10 probability from [UserHistory].
     pub hist_prob: f64,
+    /// Corrections
+    pub corr: CorrectionMarks,
     /// User preference from [UserDict].
     pub user_pref: Option<i8>,
 }
@@ -28,10 +30,11 @@ pub struct CompositeEntry {
 // TODO: move this to Candidate
 impl CompositeEntry {
     /// Combine the dictionary entry with a [Span] to form a [Candidate].
-    pub(crate) fn to_candidate(self, span: Span) -> Candidate {
+    pub(crate) fn to_candidate(&self, span: Span) -> Candidate {
         Candidate {
             wid: self.wid,
             hist_prob: self.hist_prob,
+            corr: self.corr.clone(),
             user_pref: self.user_pref,
             src: span,
         }
@@ -87,11 +90,13 @@ impl CompositeDict {
             }
         }
         let banned = self.user_dict.lookup_banned(syllables, strategy);
+        let view = self.user_history.corrections_for(syllables);
         res.into_iter()
             .filter(|cand| !banned.contains(&cand.0))
             .map(|cand| CompositeEntry {
                 wid: cand.0,
                 hist_prob: cand.1,
+                corr: view.marks(cand.0),
                 user_pref: cand.2,
             })
             .collect()
