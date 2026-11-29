@@ -62,11 +62,8 @@ impl Corrections {
     /// Distinct left contexts required before a `(syllables, word)` pair is
     /// promoted to the global level.
     pub const MIN_DISTINCT_CONTEXTS: usize = 2;
-    /// Distinct contexts tracked per word. Beyond a handful the gate is
-    /// satisfied and the detail is wasted memory.
-    pub const MAX_CONTEXTS: usize = 6;
     /// Bound on the persisted store.
-    pub const MAX_RECORDS: usize = 4096;
+    pub const MAX_RECORDS: usize = 8192;
 
     pub fn new() -> Corrections {
         Corrections::default()
@@ -291,12 +288,14 @@ impl SyllableView<'_> {
 
 /// Whether `corr` is the context-free answer for these syllables.
 fn promoted(node: &[NodeCorrection], corr: &NodeCorrection) -> bool {
-    corr.lefts.len() >= Corrections::MIN_DISTINCT_CONTEXTS
-        && !node.iter().any(|other| {
-            other.wid != corr.wid
-                && other.lefts.len() >= Corrections::MIN_DISTINCT_CONTEXTS
-                && other.seq > corr.seq
-        })
+    corr.lefts.len() >= Corrections::MIN_DISTINCT_CONTEXTS && !contested(node, corr)
+}
+
+/// Another word for these syllables is corrected in enough distinct contexts
+/// that the slot is probably context-sensitive.
+fn contested(node: &[NodeCorrection], corr: &NodeCorrection) -> bool {
+    node.iter()
+        .any(|o| o.wid != corr.wid && o.lefts.len() >= Corrections::MIN_DISTINCT_CONTEXTS)
 }
 
 #[derive(Debug, Default, Clone)]
@@ -309,12 +308,8 @@ struct NodeCorrection {
 
 impl NodeCorrection {
     fn insert(&mut self, left: WordId, right: WordId) {
-        if self.lefts.len() < Corrections::MAX_CONTEXTS || self.lefts.contains(&left) {
-            self.lefts.insert(left);
-        }
-        if self.rights.len() < Corrections::MAX_CONTEXTS || self.rights.contains(&right) {
-            self.rights.insert(right);
-        }
+        self.lefts.insert(left);
+        self.rights.insert(right);
     }
 }
 
@@ -367,7 +362,7 @@ mod tests {
     }
 
     #[test]
-    fn promotion_follows_the_latest_word() {
+    fn promotion_after_rival_is_erased() {
         let st = StringTable::new();
         let (first, second) = (st.intern("勁道"), st.intern("勁到"));
         let (a, b, c, d) = (
@@ -379,20 +374,25 @@ mod tests {
         let key = key2();
 
         let mut corr = Corrections::new();
-        corr.observe(a, WordId::EOS, &key, first);
-        corr.observe(b, WordId::EOS, &key, first);
-        corr.observe(c, WordId::EOS, &key, second);
-        corr.observe(d, WordId::EOS, &key, second);
+        for left in [a, b] {
+            corr.observe(left, WordId::EOS, &key, first);
+        }
+        for left in [c, d] {
+            corr.observe(left, WordId::EOS, &key, second);
+        }
 
         let view = corr.for_syllables(&key);
-        assert!(view.marks(second).global);
         assert!(!view.marks(first).global);
+        assert!(!view.marks(second).global);
 
-        // One more correction in a new context flips it back.
-        corr.observe(st.intern("F"), WordId::EOS, &key, first);
+        // Overwrite one of second's slots. Its distinct left count drops to 1,
+        // which is under MIN_DISTINCT_CONTEXTS and ends the contest.
+        corr.observe(c, WordId::EOS, &key, first);
+
         let view = corr.for_syllables(&key);
         assert!(view.marks(first).global);
         assert!(!view.marks(second).global);
+        assert_eq!(view.marks(second).lefts, BTreeSet::from([d]));
     }
 
     #[test]
@@ -530,5 +530,82 @@ mod tests {
         corr.observe(WordId::BOS, a, &key, word);
         corr.remove_word(a);
         assert!(corr.is_empty(), "right context counts as a reference");
+    }
+
+    #[test]
+    fn contest_ignores_recency() {
+        let st = StringTable::new();
+        let (first, second) = (st.intern("勁道"), st.intern("勁到"));
+        let (a, b, c, d) = (
+            st.intern("A"),
+            st.intern("B"),
+            st.intern("C"),
+            st.intern("D"),
+        );
+        let key = key2();
+
+        for second_is_later in [false, true] {
+            let mut corr = Corrections::new();
+            let order = if second_is_later { first } else { second };
+            let other = if second_is_later { second } else { first };
+            for left in [a, b] {
+                corr.observe(left, WordId::EOS, &key, other);
+            }
+            for left in [c, d] {
+                corr.observe(left, WordId::EOS, &key, order);
+            }
+
+            let view = corr.for_syllables(&key);
+            assert!(
+                !view.marks(first).global,
+                "second_is_later={second_is_later}"
+            );
+            assert!(
+                !view.marks(second).global,
+                "second_is_later={second_is_later}"
+            );
+        }
+    }
+
+    #[test]
+    fn single_context_rival_does_not_contest() {
+        let st = StringTable::new();
+        let (first, second) = (st.intern("勁道"), st.intern("勁到"));
+        let (a, b, c) = (st.intern("甲"), st.intern("乙"), st.intern("丙"));
+        let key = key2();
+
+        let mut corr = Corrections::new();
+        corr.observe(a, WordId::EOS, &key, first);
+        corr.observe(b, WordId::EOS, &key, first);
+        corr.observe(c, WordId::EOS, &key, second);
+
+        let view = corr.for_syllables(&key);
+        assert!(view.marks(first).global,);
+        assert!(!view.marks(second).global);
+    }
+
+    #[test]
+    fn contested_words_keep_every_context() {
+        let st = StringTable::new();
+        let (first, second) = (st.intern("勁道"), st.intern("勁到"));
+        let key = key2();
+
+        let lefts_for = |prefix: &str| -> Vec<WordId> {
+            (0..8).map(|i| st.intern(&format!("{prefix}{i}"))).collect()
+        };
+
+        let mut corr = Corrections::new();
+        for left in lefts_for("A") {
+            corr.observe(left, WordId::EOS, &key, first);
+        }
+        for left in lefts_for("B") {
+            corr.observe(left, WordId::EOS, &key, second);
+        }
+
+        let view = corr.for_syllables(&key);
+        assert_eq!(view.marks(first).lefts.len(), 8,);
+        assert_eq!(view.marks(second).lefts.len(), 8);
+        assert!(!view.marks(first).global);
+        assert!(!view.marks(second).global);
     }
 }
