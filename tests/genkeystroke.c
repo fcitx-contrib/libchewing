@@ -345,6 +345,7 @@ int main(int argc, char *argv[])
     chewing_set_phraseChoiceRearward(ctx, 1);
     chewing_set_autoShiftCur(ctx, 1);
     chewing_config_set_int(ctx, "chewing.auto_snapshot_selections", 0);
+    chewing_config_set_int(ctx, "chewing.sort_candidates_by_frequency", 1);
 
     clear();
 

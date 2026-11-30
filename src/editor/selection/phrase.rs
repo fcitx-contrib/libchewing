@@ -6,7 +6,7 @@ use crate::{
     conversion::{Composition, DecoderCtx, Gap},
     dictionary::{CompositeDict, LookupStrategy, WordId},
     editor::{ConversionEngineKind, EditorError, SharedState},
-    zhuyin::Syllable,
+    zhuyin::{Syllable, SyllableVec},
 };
 
 #[derive(Debug)]
@@ -256,10 +256,21 @@ impl PhraseSelector {
             }
         }
         if editor.options.sort_candidates_by_frequency {
+            let mut prevs = vec![];
+            let left = self.begin.saturating_sub(SyllableVec::MAX_LEN);
+            let end = self.begin;
+            for begin in left..end {
+                let syllables: Vec<Syllable> = self.com.symbols()[begin..end]
+                    .iter()
+                    .map(|s| s.to_syllable().unwrap_or_default())
+                    .collect();
+                prevs.extend(editor.dict.lookup(&syllables, self.lookup_strategy))
+            }
             candidates = editor.decoder.rank(
                 DecoderCtx {
                     hist: &editor.dict.user_history,
                 },
+                prevs,
                 candidates,
             );
         }

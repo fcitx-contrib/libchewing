@@ -1,6 +1,6 @@
 //! Decode WordLattice to ranked hypotheses
 
-use std::cmp::Ordering;
+use std::{cmp::Ordering, collections::BTreeSet};
 
 use crate::{
     conversion::{
@@ -101,20 +101,33 @@ impl Decoder {
     pub fn rank(
         &self,
         ctx: DecoderCtx<'_>,
+        prevs: Vec<CompositeEntry>,
         candidates: Vec<CompositeEntry>,
     ) -> Vec<CompositeEntry> {
         let span = Span::default();
-        let mut ranked: Vec<_> = candidates
-            .iter()
-            .map(|c| {
-                (
-                    OrderedF64(self.cost_fun(ctx, &Candidate::unknown(), &c.to_candidate(span))),
-                    c,
-                )
+        let mut ranked = Vec::with_capacity(prevs.len() * candidates.len());
+        for cand in &candidates {
+            for prev in &prevs {
+                let cost = self.cost_fun(ctx, &prev.to_candidate(span), &cand.to_candidate(span));
+                ranked.push((OrderedF64(cost), cand));
+            }
+            let cost = self.cost_fun(ctx, &Candidate::beginning(), &cand.to_candidate(span));
+            ranked.push((OrderedF64(cost), cand));
+        }
+        let mut seen = BTreeSet::new();
+        ranked.sort_by_key(|(cost, _)| *cost);
+        ranked
+            .into_iter()
+            .filter(|(_, w)| {
+                if seen.contains(&w.wid) {
+                    false
+                } else {
+                    seen.insert(w.wid);
+                    true
+                }
             })
-            .collect();
-        ranked.sort_by_key(|&(cost, _)| cost);
-        ranked.into_iter().map(|(_, w)| w.clone()).collect()
+            .map(|(_, w)| w.clone())
+            .collect()
     }
     fn cost_fun(&self, ctx: DecoderCtx<'_>, w1: &Candidate, w2: &Candidate) -> f64 {
         let (wid1, wid2) = (w1.wid, w2.wid);
