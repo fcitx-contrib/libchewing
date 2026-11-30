@@ -20,6 +20,7 @@ use crate::{
     zhuyin::{Syllable, SyllableVec},
 };
 
+/// A single correction record in the user history.
 #[derive(Debug, Clone, Copy)]
 pub struct CorrectionRecord {
     pub seq: u64,
@@ -51,7 +52,7 @@ impl CorrectionMarks {
 
 /// Persistent correction memory.
 #[derive(Debug, Default)]
-pub struct Corrections {
+pub(crate) struct Corrections {
     next_seq: u64,
     records: Vec<CorrectionRecord>,
     /// Derived from `records`.
@@ -61,39 +62,41 @@ pub struct Corrections {
 impl Corrections {
     /// Distinct left contexts required before a `(syllables, word)` pair is
     /// promoted to the global level.
-    pub const MIN_DISTINCT_CONTEXTS: usize = 2;
+    pub(crate) const MIN_DISTINCT_CONTEXTS: usize = 2;
     /// Bound on the persisted store.
-    pub const MAX_RECORDS: usize = 8192;
+    pub(crate) const MAX_RECORDS: usize = 8192;
 
-    pub fn new() -> Corrections {
+    pub(crate) fn new() -> Corrections {
         Corrections::default()
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.records.is_empty()
     }
 
-    pub fn len(&self) -> usize {
-        self.records.len()
-    }
-
-    pub fn records(&self) -> &[CorrectionRecord] {
+    pub(crate) fn records(&self) -> &[CorrectionRecord] {
         &self.records
     }
 
-    pub fn iter(&self) -> CorrectionIter<'_> {
+    pub(crate) fn iter(&self) -> CorrectionIter<'_> {
         CorrectionIter {
             inner: self.records.iter(),
         }
     }
 
-    pub fn next_seq(&self) -> u64 {
+    pub(crate) fn next_seq(&self) -> u64 {
         self.next_seq
     }
 
     /// Records that the user chose `wid` over the decoder's top-1 for
     /// `syllables`, in the given context.
-    pub fn observe(&mut self, left: WordId, right: WordId, syllables: &[Syllable], wid: WordId) {
+    pub(crate) fn observe(
+        &mut self,
+        left: WordId,
+        right: WordId,
+        syllables: &[Syllable],
+        wid: WordId,
+    ) {
         let seq = self.next_seq;
         self.next_seq += 1;
         self.upsert(CorrectionRecord {
@@ -107,14 +110,14 @@ impl Corrections {
     }
 
     /// Everything the lattice builder and the scorer need for these syllables.
-    pub fn for_syllables(&self, syllables: &[Syllable]) -> CorrectionView<'_> {
+    pub(crate) fn for_syllables(&self, syllables: &[Syllable]) -> CorrectionView<'_> {
         CorrectionView {
             node: self.nodes.get(syllables),
         }
     }
 
     /// Drops every record referring to `wid`, as subject or as context.
-    pub fn remove_word(&mut self, wid: WordId) {
+    pub(crate) fn remove_word(&mut self, wid: WordId) {
         let before = self.records.len();
         self.records
             .retain(|r| r.wid != wid && r.left != wid && r.right != wid);
@@ -124,7 +127,7 @@ impl Corrections {
     }
 
     /// User-visible "forget learned corrections".
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.next_seq = 0;
         self.records.clear();
         self.nodes.clear();
@@ -252,6 +255,7 @@ impl Corrections {
     }
 }
 
+/// An iterator that returns all correction records in the user history.
 #[derive(Debug)]
 pub struct CorrectionIter<'a> {
     inner: std::slice::Iter<'a, CorrectionRecord>,
@@ -407,7 +411,7 @@ mod tests {
             corr.observe(left, WordId::EOS, &key, wid);
         }
 
-        assert_eq!(corr.len(), 1);
+        assert_eq!(corr.records.len(), 1);
 
         let view = corr.for_syllables(&key);
         assert!(view.marks(first).is_empty(),);
@@ -443,7 +447,7 @@ mod tests {
         let view = corr.for_syllables(&key);
         assert!(view.marks(first).is_empty());
         assert!(view.marks(second).global);
-        assert_eq!(corr.len(), 3, "one live row per context");
+        assert_eq!(corr.records.len(), 3, "one live row per context");
     }
 
     #[test]
@@ -493,7 +497,7 @@ mod tests {
             let left = st.intern(&format!("前{i}"));
             corr.observe(left, WordId::EOS, &key, st.intern(&format!("字{i}")));
         }
-        assert_eq!(corr.len(), Corrections::MAX_RECORDS);
+        assert_eq!(corr.records.len(), Corrections::MAX_RECORDS);
 
         let mut fresh = Corrections::new();
         fresh.next_seq = corr.next_seq;

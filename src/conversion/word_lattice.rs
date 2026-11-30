@@ -37,7 +37,7 @@ impl Lattice {
     ///
     /// # Parameters
     ///
-    /// - `find_words`: A closure that maps a sub-string to a [`WordId`]
+    /// - `find_words`: A closure that maps a sub-string to a [`WordId`](crate::dictionary::WordId)
     pub fn from_str(s: &str, st: &StringTable) -> Lattice {
         // Cache char indexes
         let mut chars_vec: Vec<usize> = s.as_bytes().grapheme_indices().map(|ci| ci.0).collect();

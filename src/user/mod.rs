@@ -1,15 +1,14 @@
 //! User history and dictionary.
 
-pub mod corrections;
-pub mod dict;
-pub mod history;
-pub mod migrate;
+pub(crate) mod corrections;
+pub(crate) mod dict;
+pub(crate) mod history;
+pub(crate) mod migrate;
 
-#[doc(inline)]
-pub use self::dict::UserDict;
-#[doc(inline)]
-pub use self::history::UserHistory;
-#[doc(inline)]
+pub use self::corrections::{CorrectionIter, CorrectionMarks, CorrectionRecord, CorrectionView};
+pub use self::dict::{UserDict, UserDictEntry, UserDictError, UserDictIter};
+pub use self::history::{
+    BiEntry, BiEntryIter, UniEntry, UniEntryIter, UserHistory, UserHistoryError, UserHistoryParam,
+};
 pub use self::migrate::migrate_v3_to_v4;
-#[doc(inline)]
 pub use self::migrate::should_migrate_from_v3;

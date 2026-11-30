@@ -50,7 +50,7 @@ pub struct UserHistoryParam {
     pub unigram_total_last_gen: u64,
 }
 
-/// A single unigram entry.
+/// A single unigram entry in the user history.
 #[derive(Debug, Clone, Copy)]
 pub struct UniEntry {
     /// The [`WordId`] of the entry.
@@ -61,7 +61,7 @@ pub struct UniEntry {
     pub last_gen: u64,
 }
 
-/// A single bigram entry.
+/// A single bigram entry in the user history.
 #[derive(Debug, Clone, Copy)]
 pub struct BiEntry {
     /// The decayed bigram counter.
@@ -104,13 +104,13 @@ fn push_word(
 
 impl UserHistory {
     /// The default half life (generation) for counter decay.
-    pub const HALF_LIFE: u32 = 50_000;
+    pub(crate) const HALF_LIFE: u32 = 50_000;
     /// The threshold to prune entries with low usage.
-    pub const PRUNE_EPS: f32 = 0.25;
+    pub(crate) const PRUNE_EPS: f32 = 0.25;
     /// The minimum samples for confident unigram probability.
-    pub const UNIGRAM_THRESHOLD: f64 = 100_000.0;
+    pub(crate) const UNIGRAM_THRESHOLD: f64 = 100_000.0;
     /// The minimum samples for confident bigram probability.
-    pub const BIGRAM_THRESHOLD: f64 = 100_000.0;
+    pub(crate) const BIGRAM_THRESHOLD: f64 = 100_000.0;
 
     /// Returns an empty HistoryDict.
     pub fn new(string_table: StringTable) -> UserHistory {
@@ -484,12 +484,12 @@ impl UserHistory {
     ///
     /// This should be called per session and the result should be used for all
     /// unigram and bigram observations in the same session.
-    pub(crate) fn new_gen(&mut self) -> u64 {
+    pub fn new_gen(&mut self) -> u64 {
         self.generation += 1;
         self.generation
     }
     /// Observes an unigram.
-    pub(crate) fn observe_unigram(&mut self, g: u64, syllables: &[Syllable], word: &str) {
+    pub fn observe_unigram(&mut self, g: u64, syllables: &[Syllable], word: &str) {
         let wid = self.string_table.intern(word);
         let h = self.half_life;
         let inc = 1.0;
@@ -514,7 +514,7 @@ impl UserHistory {
         }
     }
     /// Observes a bigram entry.
-    pub(crate) fn observe_bigram(&mut self, g: u64, prev: &str, word: &str) {
+    pub fn observe_bigram(&mut self, g: u64, prev: &str, word: &str) {
         let prev_wid = self.string_table.intern(prev);
         let wid = self.string_table.intern(word);
         let h = self.half_life;
@@ -557,7 +557,7 @@ impl UserHistory {
         self.corrections.remove_word(wid);
     }
     /// Records a manual correction.
-    pub(crate) fn observe_correction(
+    pub fn observe_correction(
         &mut self,
         left: &str,
         right: &str,
@@ -570,7 +570,8 @@ impl UserHistory {
         self.corrections
             .observe(left_wid, right_wid, syllables, wid);
     }
-    pub(crate) fn corrections_for(&self, syllables: &[Syllable]) -> CorrectionView<'_> {
+    /// Get correction history for syllables.
+    pub fn corrections_for(&self, syllables: &[Syllable]) -> CorrectionView<'_> {
         self.corrections.for_syllables(syllables)
     }
 
@@ -578,12 +579,8 @@ impl UserHistory {
     pub fn clear_corrections(&mut self) {
         self.corrections.clear();
     }
-    // Return all words and their history based unigram log10 prob.
-    pub(crate) fn unigram(
-        &self,
-        syllables: &[Syllable],
-        strategy: LookupStrategy,
-    ) -> Vec<(WordId, f64)> {
+    /// Return all words and their history based unigram log10 prob.
+    pub fn unigram(&self, syllables: &[Syllable], strategy: LookupStrategy) -> Vec<(WordId, f64)> {
         let h = self.half_life;
         let g = self.generation;
         let total_now = effective_count_f64(self.unigram_total, g, self.unigram_total_last_gen, h);
@@ -609,7 +606,7 @@ impl UserHistory {
         }
     }
     /// Returns bigram probability in log10 space.
-    pub(crate) fn bigram(&self, prev_wid: WordId, wid: WordId) -> f64 {
+    pub fn bigram(&self, prev_wid: WordId, wid: WordId) -> f64 {
         let Some(e) = self.bigrams.get(&(prev_wid, wid)) else {
             return f64::NEG_INFINITY;
         };
@@ -1115,7 +1112,7 @@ mod tests {
         hist.to_writer(&mut bytes).unwrap();
 
         let restored = UserHistory::from_reader(bytes.as_slice(), st).unwrap();
-        assert_eq!(restored.corrections.len(), 2);
+        assert_eq!(restored.corrections.records().len(), 2);
 
         let mut bytes2 = vec![];
         restored.to_writer(&mut bytes2).unwrap();
