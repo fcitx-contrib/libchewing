@@ -23,8 +23,8 @@ use crate::{
 };
 
 use super::corrections::CorrectionRecord;
+use super::corrections::CorrectionView;
 use super::corrections::Corrections;
-use super::corrections::SyllableView;
 
 /// Small dynamic unigram and bigram model with generation based decay.
 #[derive(Debug)]
@@ -570,7 +570,7 @@ impl UserHistory {
         self.corrections
             .observe(left_wid, right_wid, syllables, wid);
     }
-    pub(crate) fn corrections_for(&self, syllables: &[Syllable]) -> SyllableView<'_> {
+    pub(crate) fn corrections_for(&self, syllables: &[Syllable]) -> CorrectionView<'_> {
         self.corrections.for_syllables(syllables)
     }
 

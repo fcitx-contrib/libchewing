@@ -107,8 +107,8 @@ impl Corrections {
     }
 
     /// Everything the lattice builder and the scorer need for these syllables.
-    pub fn for_syllables(&self, syllables: &[Syllable]) -> SyllableView<'_> {
-        SyllableView {
+    pub fn for_syllables(&self, syllables: &[Syllable]) -> CorrectionView<'_> {
+        CorrectionView {
             node: self.nodes.get(syllables),
         }
     }
@@ -264,13 +264,13 @@ impl<'a> Iterator for CorrectionIter<'a> {
     }
 }
 
-/// A read-only view of one syllable key's corrections.
+/// A read-only view of one `&[Syllable]` key's corrections.
 #[derive(Debug, Clone, Copy)]
-pub struct SyllableView<'a> {
+pub struct CorrectionView<'a> {
     node: Option<&'a [NodeCorrection]>,
 }
 
-impl SyllableView<'_> {
+impl CorrectionView<'_> {
     pub fn marks(&self, wid: WordId) -> CorrectionMarks {
         let Some(node) = self.node else {
             return CorrectionMarks::default();
