@@ -20,12 +20,12 @@ pub(crate) fn clean() -> Result<()> {
     let (work_send, work_recv) = crossbeam_channel::bounded::<String>(n_threads * 2);
     let (result_send, result_recv) = crossbeam_channel::bounded::<String>(4096);
 
-    let extra_patterns: Vec<&str> = include_str!("wrong.txt")
+    let extra_patterns: Vec<&str> = include_str!("sc.txt")
         .lines()
         .map(str::trim_end)
         .filter(|l| !l.is_empty())
         .collect();
-    let extra_corrects: Vec<&str> = include_str!("correct.txt")
+    let extra_corrects: Vec<&str> = include_str!("tc.txt")
         .lines()
         .map(str::trim_end)
         .filter(|l| !l.is_empty())
