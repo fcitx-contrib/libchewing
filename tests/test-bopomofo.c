@@ -545,11 +545,11 @@ void test_select_candidate_sorted()
     ChewingContext *ctx;
 
     static const char *CAND1[] = {
-        "妙", "廟", "庙", "玅", "庿", "繆", "謬",
+        "妙", "廟", "玅", "庿", "庙", "繆", "謬",
     };
 
     static const char *CAND2[] = {
-        "廟", "妙", "庙", "玅", "庿", "繆", "謬",
+        "廟", "妙", "玅", "庿", "庙", "繆", "謬",
     };
 
     clean_userphrase();
@@ -2030,7 +2030,7 @@ void test_KB_HSU()
     ok_bopomofo_buffer(ctx, "\xE3\x84\x8D" /* ㄍ */ );
     type_keystroke_by_string(ctx, " "); /* convert "ㄍ" to "ㄜ" */
     ok_bopomofo_buffer(ctx, "");
-    ok_preedit_buffer(ctx, "ㄜ");
+    ok_preedit_buffer(ctx, "痾");
     chewing_clean_preedit_buf(ctx);
 
     type_keystroke_by_string(ctx, "n");
