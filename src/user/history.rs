@@ -740,7 +740,8 @@ mod tests {
 
         hist.observe_correction("程式", StringTable::WORD_EOS, test, "測試");
         let marks = hist.corrections_for(test).marks(st.intern("測試"));
-        assert!(marks.global);
+        // promotion is disabled for now
+        assert!(!marks.global);
     }
 
     #[test]

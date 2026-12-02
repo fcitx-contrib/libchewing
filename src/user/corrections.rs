@@ -60,9 +60,6 @@ pub(crate) struct Corrections {
 }
 
 impl Corrections {
-    /// Distinct left contexts required before a `(syllables, word)` pair is
-    /// promoted to the global level.
-    pub(crate) const MIN_DISTINCT_CONTEXTS: usize = 2;
     /// Bound on the persisted store.
     pub(crate) const MAX_RECORDS: usize = 8192;
 
@@ -285,21 +282,9 @@ impl CorrectionView<'_> {
         CorrectionMarks {
             lefts: corr.lefts.clone(),
             rights: corr.rights.clone(),
-            global: promoted(node, corr),
+            global: false,
         }
     }
-}
-
-/// Whether `corr` is the context-free answer for these syllables.
-fn promoted(node: &[NodeCorrection], corr: &NodeCorrection) -> bool {
-    corr.lefts.len() >= Corrections::MIN_DISTINCT_CONTEXTS && !contested(node, corr)
-}
-
-/// Another word for these syllables is corrected in enough distinct contexts
-/// that the slot is probably context-sensitive.
-fn contested(node: &[NodeCorrection], corr: &NodeCorrection) -> bool {
-    node.iter()
-        .any(|o| o.wid != corr.wid && o.lefts.len() >= Corrections::MIN_DISTINCT_CONTEXTS)
 }
 
 #[derive(Debug, Default, Clone)]
@@ -348,58 +333,6 @@ mod tests {
     }
 
     #[test]
-    fn promotion_needs_distinct_contexts() {
-        let st = StringTable::new();
-        let word = st.intern("勁道");
-        let (a, b) = (st.intern("前"), st.intern("錢"));
-        let key = key2();
-
-        let mut corr = Corrections::new();
-        corr.observe(a, WordId::EOS, &key, word);
-        assert!(
-            !corr.for_syllables(&key).marks(word).global,
-            "one context is not enough"
-        );
-
-        corr.observe(b, WordId::EOS, &key, word);
-        assert!(corr.for_syllables(&key).marks(word).global);
-    }
-
-    #[test]
-    fn promotion_after_rival_is_erased() {
-        let st = StringTable::new();
-        let (first, second) = (st.intern("勁道"), st.intern("勁到"));
-        let (a, b, c, d) = (
-            st.intern("A"),
-            st.intern("B"),
-            st.intern("C"),
-            st.intern("D"),
-        );
-        let key = key2();
-
-        let mut corr = Corrections::new();
-        for left in [a, b] {
-            corr.observe(left, WordId::EOS, &key, first);
-        }
-        for left in [c, d] {
-            corr.observe(left, WordId::EOS, &key, second);
-        }
-
-        let view = corr.for_syllables(&key);
-        assert!(!view.marks(first).global);
-        assert!(!view.marks(second).global);
-
-        // Overwrite one of second's slots. Its distinct left count drops to 1,
-        // which is under MIN_DISTINCT_CONTEXTS and ends the contest.
-        corr.observe(c, WordId::EOS, &key, first);
-
-        let view = corr.for_syllables(&key);
-        assert!(view.marks(first).global);
-        assert!(!view.marks(second).global);
-        assert_eq!(view.marks(second).lefts, BTreeSet::from([d]));
-    }
-
-    #[test]
     fn flapping_replaces_the_slot() {
         let st = StringTable::new();
         let (first, second) = (st.intern("勁道"), st.intern("勁到"));
@@ -417,37 +350,6 @@ mod tests {
         assert!(view.marks(first).is_empty(),);
         assert!(!view.marks(second).global);
         assert!(view.marks(second).lefts.contains(&left));
-    }
-
-    #[test]
-    fn promotion_ondemand() {
-        let st = StringTable::new();
-        let (first, second) = (st.intern("勁道"), st.intern("勁到"));
-        let (a, b, c) = (st.intern("甲"), st.intern("乙"), st.intern("丙"));
-        let key = key2();
-
-        let mut corr = Corrections::new();
-        for left in [a, b, c] {
-            corr.observe(left, WordId::EOS, &key, first);
-        }
-        assert!(corr.for_syllables(&key).marks(first).global);
-
-        corr.observe(a, WordId::EOS, &key, second);
-        let view = corr.for_syllables(&key);
-        assert!(view.marks(first).global);
-        assert!(!view.marks(second).global, "one context is not enough");
-
-        corr.observe(b, WordId::EOS, &key, second);
-        let view = corr.for_syllables(&key);
-        assert!(!view.marks(first).global, "below the promotion threshold");
-        assert!(view.marks(first).lefts.contains(&c));
-        assert!(view.marks(second).global);
-
-        corr.observe(c, WordId::EOS, &key, second);
-        let view = corr.for_syllables(&key);
-        assert!(view.marks(first).is_empty());
-        assert!(view.marks(second).global);
-        assert_eq!(corr.records.len(), 3, "one live row per context");
     }
 
     #[test]
@@ -569,23 +471,6 @@ mod tests {
                 "second_is_later={second_is_later}"
             );
         }
-    }
-
-    #[test]
-    fn single_context_rival_does_not_contest() {
-        let st = StringTable::new();
-        let (first, second) = (st.intern("勁道"), st.intern("勁到"));
-        let (a, b, c) = (st.intern("甲"), st.intern("乙"), st.intern("丙"));
-        let key = key2();
-
-        let mut corr = Corrections::new();
-        corr.observe(a, WordId::EOS, &key, first);
-        corr.observe(b, WordId::EOS, &key, first);
-        corr.observe(c, WordId::EOS, &key, second);
-
-        let view = corr.for_syllables(&key);
-        assert!(view.marks(first).global,);
-        assert!(!view.marks(second).global);
     }
 
     #[test]
