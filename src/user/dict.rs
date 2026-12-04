@@ -143,7 +143,6 @@ impl UserDict {
     /// Inserts a new word to the user dictionary with preference.
     pub fn insert_with_pref(&mut self, syllables: &[Syllable], word: &str, boost: i8) {
         let wid = self.string_table.intern(word);
-        log::debug!("intern {} => {}", word, wid);
         let word_entries = self.records.get_or_insert_mut(syllables);
         match word_entries.iter_mut().find(|e| e.wid == wid) {
             Some(item) => item.boost = boost,

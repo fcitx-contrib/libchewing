@@ -53,7 +53,7 @@ foreach(target ${ALL_TESTCASES})
         ${target}
         PROPERTIES
         ENVIRONMENT_MODIFICATION
-        "PATH=path_list_prepend:$<TARGET_RUNTIME_DLL_DIRS:${target}>;RUST_LOG=set:trace"
+        "PATH=path_list_prepend:$<TARGET_RUNTIME_DLL_DIRS:${target}>"
     )
 endforeach()
 

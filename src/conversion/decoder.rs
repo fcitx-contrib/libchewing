@@ -207,11 +207,12 @@ where
     let len = lattice.len;
     let keep = k as usize;
 
-    let mut trails: Vec<(usize, Edge)> = vec![];
+    let mut trails: Vec<(usize, &Edge)> = vec![];
     // layers[p]: up to k-best (cost, tid) prefixes ending at p with a surface.
     let mut layers: Vec<Vec<(Candidate, Vec<KEntry>)>> = vec![vec![]; len + 1];
 
-    trails.push((0, Edge::beginning()));
+    let beg = Edge::beginning();
+    trails.push((0, &beg));
     layers[0].push((Candidate::beginning(), vec![KEntry { cost: 0.0, tid: 0 }]));
 
     for p in 0..len {
@@ -255,12 +256,12 @@ fn get_keep_list<'a>(
     }
 }
 
-fn insert_keep_k(
+fn insert_keep_k<'e>(
     keep_list: &mut Vec<KEntry>,
     cost: f64,
     parent_tid: usize,
-    e: &Edge,
-    trails: &mut Vec<(usize, Edge)>,
+    e: &'e Edge,
+    trails: &mut Vec<(usize, &'e Edge)>,
     keep: usize,
 ) {
     if keep == 0 {
@@ -274,14 +275,14 @@ fn insert_keep_k(
         return;
     }
     let tid = trails.len();
-    trails.push((parent_tid, e.clone()));
+    trails.push((parent_tid, e));
     keep_list.insert(pos, KEntry { cost, tid });
     keep_list.truncate(keep);
 }
 
-fn reconstruct(trails: &[(usize, Edge)], tid: usize) -> Vec<Candidate> {
+fn reconstruct(trails: &[(usize, &Edge)], tid: usize) -> Vec<Candidate> {
     let mut index = tid;
-    let mut acc = vec![];
+    let mut acc = Vec::with_capacity(64);
     while let Some((tid, edge)) = trails.get(index) {
         acc.push(edge.cand.clone());
         index = *tid;
