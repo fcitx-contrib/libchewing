@@ -317,7 +317,7 @@ mod tests {
 
     #[test]
     fn exact_hit_requires_matching_left() {
-        let st = StringTable::new();
+        let mut st = StringTable::new();
         let o = st.intern("其他");
         let word = st.intern("勁道");
         let key = key2();
@@ -334,7 +334,7 @@ mod tests {
 
     #[test]
     fn flapping_replaces_the_slot() {
-        let st = StringTable::new();
+        let mut st = StringTable::new();
         let (first, second) = (st.intern("勁道"), st.intern("勁到"));
         let left = st.intern("前");
         let key = key2();
@@ -354,7 +354,7 @@ mod tests {
 
     #[test]
     fn derived_state_depends_only_on_the_rows() {
-        let st = StringTable::new();
+        let mut st = StringTable::new();
         let (first, second) = (st.intern("勁道"), st.intern("勁到"));
         let (a, b) = (st.intern("甲"), st.intern("乙"));
         let key = key2();
@@ -383,7 +383,7 @@ mod tests {
 
     #[test]
     fn marks_are_empty_without_corrections() {
-        let st = StringTable::new();
+        let mut st = StringTable::new();
         let corr = Corrections::new();
         let marks = corr.for_syllables(&key2()).marks(st.intern("勁道"));
         assert!(marks.is_empty());
@@ -391,7 +391,7 @@ mod tests {
 
     #[test]
     fn eviction_keeps_derived_index_consistent() {
-        let st = StringTable::new();
+        let mut st = StringTable::new();
         let key = key2();
         let mut corr = Corrections::new();
         for i in 0..Corrections::MAX_RECORDS + 2 {
@@ -415,7 +415,7 @@ mod tests {
 
     #[test]
     fn remove_word_drops_subject_and_context() {
-        let st = StringTable::new();
+        let mut st = StringTable::new();
         let (a, word) = (st.intern("進"), st.intern("勁道"));
         let key = key2();
 
@@ -440,7 +440,7 @@ mod tests {
 
     #[test]
     fn contest_ignores_recency() {
-        let st = StringTable::new();
+        let mut st = StringTable::new();
         let (first, second) = (st.intern("勁道"), st.intern("勁到"));
         let (a, b, c, d) = (
             st.intern("A"),
@@ -475,11 +475,11 @@ mod tests {
 
     #[test]
     fn contested_words_keep_every_context() {
-        let st = StringTable::new();
+        let mut st = StringTable::new();
         let (first, second) = (st.intern("勁道"), st.intern("勁到"));
         let key = key2();
 
-        let lefts_for = |prefix: &str| -> Vec<WordId> {
+        let mut lefts_for = |prefix: &str| -> Vec<WordId> {
             (0..8).map(|i| st.intern(&format!("{prefix}{i}"))).collect()
         };
 

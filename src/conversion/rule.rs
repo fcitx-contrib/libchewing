@@ -7,7 +7,6 @@ use crate::{conversion::Hypothesis, dictionary::StringTable};
 /// Rule based filter
 #[derive(Debug)]
 pub struct RuleFilter {
-    st: StringTable,
     enabled: bool,
 }
 
@@ -31,18 +30,15 @@ const ADDR_CTX: &[&str] = &[
 ];
 
 impl RuleFilter {
-    pub fn new(string_table: StringTable) -> RuleFilter {
-        RuleFilter {
-            st: string_table,
-            enabled: false,
-        }
+    pub fn new() -> RuleFilter {
+        RuleFilter { enabled: false }
     }
 
     pub fn enable(&mut self) {
         self.enabled = true;
     }
 
-    pub fn rerank(&self, hyp: Vec<Hypothesis>) -> Vec<Hypothesis> {
+    pub fn rerank(&self, st: &StringTable, hyp: Vec<Hypothesis>) -> Vec<Hypothesis> {
         if !self.enabled {
             return hyp;
         }
@@ -50,7 +46,7 @@ impl RuleFilter {
             .into_iter()
             .map(|hyp| {
                 let mut score: i32 = 0;
-                let surface = self.to_surface(&hyp);
+                let surface = self.to_surface(st, &hyp);
                 for start in 0..surface.len() {
                     score -= self.match_num_x(&surface[start..]);
                     score -= self.match_nth(&surface[start..]);
@@ -64,10 +60,14 @@ impl RuleFilter {
         with_score.into_iter().map(|p| p.1).collect()
     }
 
-    fn to_surface(&self, hyp: &Hypothesis) -> Vec<String> {
+    fn to_surface(&self, st: &StringTable, hyp: &Hypothesis) -> Vec<String> {
         hyp.candidates
             .iter()
-            .map(|cand| self.st.get_text(cand.wid).unwrap_or(String::new()))
+            .map(|cand| {
+                st.get_text(cand.wid)
+                    .map(str::to_owned)
+                    .unwrap_or(String::new())
+            })
             .collect::<String>()
             .as_bytes()
             .graphemes()

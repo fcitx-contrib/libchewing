@@ -23,7 +23,7 @@ pub(crate) fn create_static_dict(paths: &[PathBuf], output: &Path) -> Result<()>
     for entry in &entries {
         builder.insert(entry.0.trim());
     }
-    let string_table = builder.build();
+    let mut string_table = builder.build();
 
     let mut dict_builder = StaticDict::builder();
     for entry in &entries {

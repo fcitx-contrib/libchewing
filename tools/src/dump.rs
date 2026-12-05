@@ -25,13 +25,13 @@ pub(crate) fn run(args: flags::Dump) -> Result<()> {
         Box::new(stdout())
     };
     let sink = BufWriter::new(sink);
-    let st = StringTable::new();
+    let mut st = StringTable::new();
     if let Ok(dict) = Trie::open(&args.path) {
         dump_trie_csv(sink, &dict)?;
     } else if let Ok(dict) = StaticDict::open(&args.path) {
         let st = open_string_table(args.static_words.as_ref());
         dump_dict_csv(sink, st, &dict)?;
-    } else if let Ok(hist) = UserHistory::open(&args.path, st.clone()) {
+    } else if let Ok(hist) = UserHistory::open(&args.path, &mut st) {
         dump_hist_csv(sink, st, &hist)?;
     }
     Ok(())

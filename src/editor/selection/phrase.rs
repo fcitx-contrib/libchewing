@@ -291,12 +291,7 @@ mod tests {
     };
 
     fn make_dict(user_dict: UserDict) -> CompositeDict {
-        let string_table = StringTable::new();
-        CompositeDict::new(
-            StaticDict::new(),
-            UserHistory::new(string_table.clone()),
-            user_dict,
-        )
+        CompositeDict::new(StaticDict::new(), UserHistory::new(), user_dict)
     }
 
     #[test]
@@ -311,8 +306,9 @@ mod tests {
             lookup_strategy: LookupStrategy::Standard,
             com,
         };
-        let mut user_dict = UserDict::new(StringTable::new());
-        user_dict.insert(&[syl![C, E, TONE4]], "測");
+        let mut st = StringTable::new();
+        let mut user_dict = UserDict::new();
+        user_dict.insert(&[syl![C, E, TONE4]], st.intern("測"));
         sel.init(1, &make_dict(user_dict));
 
         assert_eq!(0, sel.begin);
@@ -322,8 +318,10 @@ mod tests {
     #[test]
     #[should_panic]
     fn init_when_cursor_end_of_buffer_not_syllable() {
+        let mut st = StringTable::new();
         let mut com = Composition::new();
-        com.push(Symbol::from(','));
+        st.intern(",");
+        com.push(Symbol::Grapheme(",".to_owned()));
         let mut sel = PhraseSelector {
             begin: 0,
             end: 1,
@@ -332,8 +330,8 @@ mod tests {
             lookup_strategy: LookupStrategy::Standard,
             com,
         };
-        let mut user_dict = UserDict::new(StringTable::new());
-        user_dict.insert(&[syl![C, E, TONE4]], "測");
+        let mut user_dict = UserDict::new();
+        user_dict.insert(&[syl![C, E, TONE4]], st.intern("測"));
         sel.init(1, &make_dict(user_dict));
     }
 
@@ -349,8 +347,9 @@ mod tests {
             lookup_strategy: LookupStrategy::Standard,
             com,
         };
-        let mut user_dict = UserDict::new(StringTable::new());
-        user_dict.insert(&[syl![C, E, TONE4]], "測");
+        let mut st = StringTable::new();
+        let mut user_dict = UserDict::new();
+        user_dict.insert(&[syl![C, E, TONE4]], st.intern("測"));
         sel.init(1, &make_dict(user_dict));
 
         assert_eq!(0, sel.begin);
@@ -361,7 +360,9 @@ mod tests {
     #[should_panic]
     fn init_forward_select_when_cursor_end_of_buffer_not_syllable() {
         let mut com = Composition::new();
-        com.push(Symbol::from(','));
+        let mut st = StringTable::new();
+        st.intern(",");
+        com.push(Symbol::Grapheme(','.to_string()));
         let mut sel = PhraseSelector {
             begin: 0,
             end: 1,
@@ -370,8 +371,8 @@ mod tests {
             lookup_strategy: LookupStrategy::Standard,
             com,
         };
-        let mut user_dict = UserDict::new(StringTable::new());
-        user_dict.insert(&[syl![C, E, TONE4]], "測");
+        let mut user_dict = UserDict::new();
+        user_dict.insert(&[syl![C, E, TONE4]], st.intern("測"));
         sel.init(1, &make_dict(user_dict));
     }
 
@@ -401,7 +402,12 @@ mod tests {
     #[test]
     fn should_stop_after_first_non_syllable() {
         let mut com = Composition::new();
-        for sym in [Symbol::from(','), Symbol::from(syl![C, E, TONE4])] {
+        let mut st = StringTable::new();
+        st.intern(",");
+        for sym in [
+            Symbol::Grapheme(','.to_string()),
+            Symbol::from(syl![C, E, TONE4]),
+        ] {
             com.push(sym);
         }
         let sel = PhraseSelector {

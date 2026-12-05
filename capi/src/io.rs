@@ -1290,10 +1290,10 @@ pub unsafe extern "C" fn chewing_userphrase_enumerate(ctx: *mut ChewingContext) 
         for entry in entries {
             let word = ctx
                 .editor
-                .user_dict()
+                .string_table()
                 .get_text(entry.wid)
                 .expect("Should have this word");
-            result.push((syllables.clone(), word));
+            result.push((syllables.clone(), word.to_owned()));
         }
     }
 
@@ -1510,16 +1510,15 @@ pub unsafe extern "C" fn chewing_userphrase_lookup(
     };
 
     let ud = ctx.editor.user_dict();
+    let st = ctx.editor.string_table();
 
     match unsafe { str_from_ptr_with_nul(phrase_buf) } {
         Some(phrase) => {
             ud.lookup(&syllables, LookupStrategy::Standard)
                 .iter()
-                .any(|&(w, _)| ud.get_text(w).is_some_and(|x| x == phrase)) as c_int
+                .any(|&(w, _)| st.get_text(w).is_some_and(|x| x == phrase)) as c_int
         }
-        None => ctx
-            .editor
-            .user_dict()
+        None => ud
             .lookup(&syllables, LookupStrategy::Standard)
             .is_empty()
             .not() as c_int,

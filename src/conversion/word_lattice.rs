@@ -38,7 +38,7 @@ impl Lattice {
     /// # Parameters
     ///
     /// - `find_words`: A closure that maps a sub-string to a [`WordId`](crate::dictionary::WordId)
-    pub fn from_str(s: &str, st: &StringTable) -> Lattice {
+    pub fn from_str(s: &str, st: &mut StringTable) -> Lattice {
         // Cache char indexes
         let mut chars_vec: Vec<usize> = s.as_bytes().grapheme_indices().map(|ci| ci.0).collect();
         // Add end of string offset
@@ -85,19 +85,23 @@ impl Lattice {
 /// Builds word lattice from a composition.
 #[derive(Debug, Clone)]
 pub struct LatticeBuilder {
-    pub string_table: StringTable,
     pub strategy: LookupStrategy,
 }
 
 impl LatticeBuilder {
     /// Finds all possible words sequences from a composition then creates a word lattice.
-    pub fn build_lattice(&self, dict: &CompositeDict, com: &Composition) -> Lattice {
+    pub fn build_lattice(
+        &self,
+        st: &StringTable,
+        dict: &CompositeDict,
+        com: &Composition,
+    ) -> Lattice {
         let len = com.len();
         let mut edges = vec![vec![]; len];
         for start in 0..com.symbols.len() {
             let max_end = usize::min(start + SyllableVec::MAX_LEN, com.symbols.len());
             for end in (start + 1)..=max_end {
-                for cand in self.find_words(dict, start, &com.symbols[start..end], com) {
+                for cand in self.find_words(st, dict, start, &com.symbols[start..end], com) {
                     edges[start].push(Edge {
                         end: end as u8,
                         cand,
@@ -110,6 +114,7 @@ impl LatticeBuilder {
 
     fn find_words(
         &self,
+        st: &StringTable,
         dict: &CompositeDict,
         start: usize,
         symbols: &[Symbol],
@@ -117,9 +122,10 @@ impl LatticeBuilder {
     ) -> Vec<Candidate> {
         if symbols.len() == 1
             && let Some(sym) = symbols[0].to_char()
+            && let Some(wid) = st.get_wid(&sym)
         {
             return vec![Candidate {
-                wid: self.string_table.intern(&sym),
+                wid,
                 hist_prob: f64::NEG_INFINITY,
                 corr: CorrectionMarks::default(),
                 user_pref: None,

@@ -64,7 +64,7 @@ impl ConversionEngine for SimpleEngine {
                     },
                     start: s.start,
                     end: s.end,
-                    text: text.into_boxed_str(),
+                    text: text.to_owned().into_boxed_str(),
                 })
             } else {
                 None
@@ -90,47 +90,58 @@ mod tests {
         zhuyin::Bopomofo::*,
     };
 
-    fn test_dictionary(string_table: StringTable) -> CompositeDict {
-        let mut user_dict = UserDict::new(string_table.clone());
+    fn test_dictionary(st: &mut StringTable) -> CompositeDict {
+        let mut user_dict = UserDict::new();
 
-        user_dict.insert(&[syl![G, U, O, TONE2]], "國");
-        user_dict.insert(&[syl![M, I, EN, TONE2]], "民");
-        user_dict.insert(&[syl![D, A, TONE4]], "大");
-        user_dict.insert(&[syl![H, U, EI, TONE4]], "會");
-        user_dict.insert(&[syl![D, AI, TONE4]], "代");
-        user_dict.insert(&[syl![B, I, AU, TONE3]], "表");
-        user_dict.insert(&[syl![B, I, AU, TONE3]], "錶");
-        user_dict.insert(&[syl![G, U, O, TONE2], syl![M, I, EN, TONE2]], "國民");
-        user_dict.insert(&[syl![D, A, TONE4], syl![H, U, EI, TONE4]], "大會");
-        user_dict.insert(&[syl![D, AI, TONE4], syl![B, I, AU, TONE3]], "代表");
-        user_dict.insert(&[syl![D, AI, TONE4], syl![B, I, AU, TONE3]], "戴錶");
-        user_dict.insert(&[syl![X, I, EN]], "心");
-        user_dict.insert(&[syl![K, U, TONE4], syl![I, EN]], "庫音");
-        user_dict.insert(&[syl![X, I, EN], syl![K, U, TONE4], syl![I, EN]], "新酷音");
+        user_dict.insert(&[syl![G, U, O, TONE2]], st.intern("國"));
+        user_dict.insert(&[syl![M, I, EN, TONE2]], st.intern("民"));
+        user_dict.insert(&[syl![D, A, TONE4]], st.intern("大"));
+        user_dict.insert(&[syl![H, U, EI, TONE4]], st.intern("會"));
+        user_dict.insert(&[syl![D, AI, TONE4]], st.intern("代"));
+        user_dict.insert(&[syl![B, I, AU, TONE3]], st.intern("表"));
+        user_dict.insert(&[syl![B, I, AU, TONE3]], st.intern("錶"));
+        user_dict.insert(
+            &[syl![G, U, O, TONE2], syl![M, I, EN, TONE2]],
+            st.intern("國民"),
+        );
+        user_dict.insert(
+            &[syl![D, A, TONE4], syl![H, U, EI, TONE4]],
+            st.intern("大會"),
+        );
+        user_dict.insert(
+            &[syl![D, AI, TONE4], syl![B, I, AU, TONE3]],
+            st.intern("代表"),
+        );
+        user_dict.insert(
+            &[syl![D, AI, TONE4], syl![B, I, AU, TONE3]],
+            st.intern("戴錶"),
+        );
+        user_dict.insert(&[syl![X, I, EN]], st.intern("心"));
+        user_dict.insert(&[syl![K, U, TONE4], syl![I, EN]], st.intern("庫音"));
+        user_dict.insert(
+            &[syl![X, I, EN], syl![K, U, TONE4], syl![I, EN]],
+            st.intern("新酷音"),
+        );
         user_dict.insert(
             &[syl![C, E, TONE4], syl![SH, TONE4], syl![I, TONE2]],
-            "測試儀",
+            st.intern("測試儀"),
         );
-        user_dict.insert(&[syl![C, E, TONE4], syl![SH, TONE4]], "測試");
-        user_dict.insert(&[syl![I, TONE2], syl![X, I, A, TONE4]], "一下");
-        user_dict.insert(&[syl![X, I, A, TONE4]], "下");
-        user_dict.insert(&[syl![H, A]], "哈");
-        user_dict.insert(&[syl![H, A], syl![H, A]], "哈哈");
+        user_dict.insert(&[syl![C, E, TONE4], syl![SH, TONE4]], st.intern("測試"));
+        user_dict.insert(&[syl![I, TONE2], syl![X, I, A, TONE4]], st.intern("一下"));
+        user_dict.insert(&[syl![X, I, A, TONE4]], st.intern("下"));
+        user_dict.insert(&[syl![H, A]], st.intern("哈"));
+        user_dict.insert(&[syl![H, A], syl![H, A]], st.intern("哈哈"));
 
-        CompositeDict::new(
-            StaticDict::new(),
-            UserHistory::new(string_table.clone()),
-            user_dict,
-        )
+        CompositeDict::new(StaticDict::new(), UserHistory::new(), user_dict)
     }
 
     #[test]
     fn convert_simple_chinese_composition() {
-        let string_table = StringTable::new();
-        let dict = test_dictionary(string_table.clone());
+        let mut string_table = StringTable::new();
+        let dict = test_dictionary(&mut string_table);
         let ctx = ConvertCtx {
             dict: &dict,
-            string_table: &string_table.clone(),
+            string_table: &string_table,
         };
         let engine = SimpleEngine;
         let mut composition = Composition::new();

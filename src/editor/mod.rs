@@ -216,7 +216,7 @@ impl Editor {
                 .ok_or("Failed to find static_lm.bin file")?;
 
             let static_dict = StaticDict::open(&static_dict_path)?;
-            let string_table = StringTable::open_bin(&static_words_path)?;
+            let mut string_table = StringTable::open_bin(&static_words_path)?;
 
             let lm = StaticLm::from_reader(
                 BufReader::new(File::open(&static_lm_path)?),
@@ -249,14 +249,14 @@ impl Editor {
                 user_dict_path = sp.find_user_file("user_dict.csv");
             }
             let user_dict = match user_dict_path {
-                Some(path) => match UserDict::open(&path, string_table.clone()) {
+                Some(path) => match UserDict::open(&path, &mut string_table) {
                     Ok(dict) => dict,
                     Err(err) => {
                         error!("{}", err.report());
-                        UserDict::new(string_table.clone())
+                        UserDict::new()
                     }
                 },
-                None => UserDict::new(string_table.clone()),
+                None => UserDict::new(),
             };
 
             let mut history_dict_path = sp.find_user_file("history_dict.bin");
@@ -270,20 +270,19 @@ impl Editor {
                 history_dict_path = sp.find_user_file("history_dict.bin");
             }
             let hist_dict = match history_dict_path {
-                Some(path) => match UserHistory::open(&path, string_table.clone()) {
+                Some(path) => match UserHistory::open(&path, &mut string_table) {
                     Ok(dict) => dict,
                     Err(err) => {
                         error!("{}", err.report());
-                        UserHistory::new(string_table.clone())
+                        UserHistory::new()
                     }
                 },
-                None => UserHistory::new(string_table.clone()),
+                None => UserHistory::new(),
             };
 
             let composite_dict = CompositeDict::new(static_dict, hist_dict, user_dict);
 
             let word_lattice_builder = LatticeBuilder {
-                string_table: string_table.clone(),
                 strategy: LookupStrategy::Standard,
             };
             let decoder = Decoder {
@@ -291,7 +290,7 @@ impl Editor {
                 lambda: Decoder::LAMBDA,
             };
 
-            let mut rule_filter = RuleFilter::new(string_table.clone());
+            let mut rule_filter = RuleFilter::new();
             rule_filter.enable();
             let conversion_engine = Box::new(ChewingEngine {
                 word_lattice_builder,
@@ -429,13 +428,12 @@ impl Editor {
             self.cancel_entering_syllable();
         }
         if self.shared.options.conversion_engine != old.conversion_engine {
-            let mut rule_filter = RuleFilter::new(self.shared.string_table.clone());
+            let mut rule_filter = RuleFilter::new();
             rule_filter.enable();
             self.shared.conv = match self.shared.options.conversion_engine {
                 ConversionEngineKind::SimpleEngine => Box::new(SimpleEngine),
                 ConversionEngineKind::ChewingEngine => Box::new(ChewingEngine {
                     word_lattice_builder: LatticeBuilder {
-                        string_table: self.shared.string_table.clone(),
                         strategy: LookupStrategy::Standard,
                     },
                     decoder: self.shared.decoder.clone(),
@@ -443,7 +441,6 @@ impl Editor {
                 }),
                 ConversionEngineKind::FuzzyChewingEngine => Box::new(ChewingEngine {
                     word_lattice_builder: LatticeBuilder {
-                        string_table: self.shared.string_table.clone(),
                         strategy: LookupStrategy::FuzzyPartialPrefix,
                     },
                     decoder: self.shared.decoder.clone(),
@@ -469,6 +466,9 @@ impl Editor {
     }
     pub fn user_dict(&self) -> &UserDict {
         &self.shared.dict.user_dict
+    }
+    pub fn string_table(&self) -> &StringTable {
+        &self.shared.string_table
     }
     pub fn learn_phrase(
         &mut self,
@@ -754,7 +754,7 @@ impl Editor {
                 .shared
                 .dict
                 .user_dict
-                .to_writer(BufWriter::new(temp_file))
+                .to_writer(&self.shared.string_table, BufWriter::new(temp_file))
             {
                 error!("Unable to write user dict file: {err}");
                 let _ = fs::remove_file(&temp_path);
@@ -780,7 +780,7 @@ impl Editor {
                 .shared
                 .dict
                 .user_history
-                .to_writer(BufWriter::new(temp_file))
+                .to_writer(&self.shared.string_table, BufWriter::new(temp_file))
             {
                 error!("Unable to write user dict file: {err}");
                 let _ = fs::remove_file(&temp_path);
@@ -989,29 +989,27 @@ impl SharedState {
                 return Ok(());
             }
 
-            self.dict.user_dict.insert(syllables, phrase);
+            self.dict.user_dict.insert(syllables, wid);
 
             let new_gen = self.dict.user_history.new_gen();
             self.dict
                 .user_history
-                .observe_unigram(new_gen, syllables, phrase);
-            self.dict.user_history.observe_correction(
-                StringTable::WORD_BOS,
-                StringTable::WORD_EOS,
-                syllables,
-                phrase,
-            );
+                .observe_unigram(new_gen, syllables, wid);
+            self.dict
+                .user_history
+                .observe_correction(WordId::BOS, WordId::EOS, syllables, wid);
             self.dirty_level += 1;
             Ok(())
         })
     }
     fn unlearn_phrase(&mut self, syllables: &[Syllable], phrase: &str) -> Result<(), EditorError> {
+        let wid = self.string_table.intern(phrase);
         if syllables.len() == 1 {
-            self.dict.user_dict.remove(syllables, phrase);
+            self.dict.user_dict.remove(syllables, wid);
         } else {
-            self.dict.user_dict.ban(syllables, phrase);
+            self.dict.user_dict.ban(syllables, wid);
         }
-        self.dict.user_history.remove(syllables, phrase);
+        self.dict.user_history.remove(syllables, wid);
         self.dirty_level += 1;
         Ok(())
     }
@@ -1035,6 +1033,11 @@ impl SharedState {
     }
     fn cancel_selecting(&mut self) {
         self.com.pop_cursor();
+    }
+    fn insert_grapheme(&mut self, ch: impl ToString) {
+        let g = ch.to_string();
+        self.string_table.intern(&g);
+        self.com.insert(Symbol::Grapheme(g));
     }
     fn commit(&mut self) {
         self.commit_buffer.clear();
@@ -1107,9 +1110,12 @@ impl SharedState {
             let (_, left) = &window[0];
             let (range, word) = &window[1];
             let (_, right) = &window[2];
+            let left_wid = self.string_table.intern(left);
+            let right_wid = self.string_table.intern(right);
+            let wid = self.string_table.intern(word);
             if let Some(syllables) = get_syllables(range.clone()) {
                 debug!("autolearn unigram {:?} as {}", &syllables, &word);
-                self.dict.user_history.observe_unigram(g, &syllables, &word);
+                self.dict.user_history.observe_unigram(g, &syllables, wid);
                 if selections.iter().any(|s| {
                     s.is_contained_by(range.start, range.end) && s.kind == SelectionKind::Manual
                 }) {
@@ -1119,11 +1125,11 @@ impl SharedState {
                     );
                     self.dict
                         .user_history
-                        .observe_correction(left, right, &syllables, word);
+                        .observe_correction(left_wid, right_wid, &syllables, wid);
                 }
             }
             debug!("autolearn bigram ({}, {})", left, word);
-            self.dict.user_history.observe_bigram(g, left, word);
+            self.dict.user_history.observe_bigram(g, left_wid, wid);
             self.dirty_level += 1;
         }
     }
@@ -1223,6 +1229,9 @@ impl Editor {
                     .text
                     .as_bytes()
                     .graphemes()
+                    .inspect(|g| {
+                        self.shared.string_table.intern(g);
+                    })
                     .map(|g| Symbol::Grapheme(g.to_string()))
                     .collect::<Vec<_>>();
                 // New interval can either expand or shrink
@@ -1560,7 +1569,7 @@ impl State for Entering {
                     shared.commit_buffer.push(ev.ksym.to_unicode());
                     self.spin_commit()
                 } else {
-                    shared.com.insert(Symbol::from(ev.ksym.to_unicode()));
+                    shared.insert_grapheme(ev.ksym.to_unicode());
                     self.spin_absorb()
                 }
             }
@@ -1580,7 +1589,7 @@ impl State for Entering {
                                     shared.commit_buffer.push(ev.ksym.to_unicode());
                                     self.spin_commit()
                                 } else {
-                                    shared.com.insert(Symbol::from(ev.ksym.to_unicode()));
+                                    shared.insert_grapheme(ev.ksym.to_unicode());
                                     self.spin_absorb()
                                 }
                             }
@@ -1591,7 +1600,7 @@ impl State for Entering {
                                     shared.commit_buffer.push(char_);
                                     self.spin_commit()
                                 } else {
-                                    shared.com.insert(Symbol::from(char_));
+                                    shared.insert_grapheme(char_);
                                     self.spin_absorb()
                                 }
                             }
@@ -1600,11 +1609,12 @@ impl State for Entering {
                     LanguageMode::Chinese => {
                         if shared.options.easy_symbol_input && ev.is_state_on(KeyState::Shift) {
                             // Priortize symbol input
-                            if let Some(expended) = shared.abbr.find_abbrev(ev.ksym.to_unicode()) {
-                                expended
-                                    .as_bytes()
-                                    .graphemes()
-                                    .for_each(|ch| shared.com.insert(Symbol::from(ch)));
+                            if let Some(expended) =
+                                shared.abbr.find_abbrev(ev.ksym.to_unicode()).cloned()
+                            {
+                                for ch in expended.as_bytes().graphemes() {
+                                    shared.insert_grapheme(ch);
+                                }
                                 shared.snapshot(0);
                                 return self.spin_absorb();
                             }
@@ -1612,8 +1622,8 @@ impl State for Entering {
                         if !ev.has_modifiers() && KeyBehavior::Absorb == shared.syl.key_press(ev) {
                             return self.start_enter_syllable();
                         }
-                        if let Some(symbol) = special_symbol_input(ev.ksym.to_unicode()) {
-                            shared.com.insert(Symbol::from(symbol));
+                        if let Some(sym) = special_symbol_input(ev.ksym.to_unicode()) {
+                            shared.insert_grapheme(sym);
                             shared.snapshot(0);
                             return self.spin_absorb();
                         }
@@ -1626,7 +1636,7 @@ impl State for Entering {
                                         shared.commit_buffer.push(ev.ksym.to_unicode());
                                         return self.spin_commit();
                                     } else {
-                                        shared.com.insert(Symbol::from(ev.ksym.to_unicode()));
+                                        shared.insert_grapheme(ev.ksym.to_unicode());
                                         return self.spin_absorb();
                                     }
                                 }
@@ -1637,7 +1647,7 @@ impl State for Entering {
                                         shared.commit_buffer.push(char_);
                                         return self.spin_commit();
                                     } else {
-                                        shared.com.insert(Symbol::from(char_));
+                                        shared.insert_grapheme(char_);
                                         return self.spin_absorb();
                                     }
                                 }
@@ -1657,7 +1667,7 @@ impl State for Entering {
                                     shared.commit_buffer.push(ev.ksym.to_unicode());
                                     self.spin_commit()
                                 } else {
-                                    shared.com.insert(Symbol::from(ev.ksym.to_unicode()));
+                                    shared.insert_grapheme(ev.ksym.to_unicode());
                                     self.spin_absorb()
                                 }
                             }
@@ -1668,7 +1678,7 @@ impl State for Entering {
                                     shared.commit_buffer.push(char_);
                                     self.spin_commit()
                                 } else {
-                                    shared.com.insert(Symbol::from(char_));
+                                    shared.insert_grapheme(char_);
                                     self.spin_absorb()
                                 }
                             }
@@ -1729,7 +1739,7 @@ impl State for EnteringSyllable {
             }
             SYM_RETURN => {
                 for ch in shared.syl.read().to_string().chars() {
-                    shared.com.insert(Symbol::Grapheme(ch.to_string()));
+                    shared.insert_grapheme(ch);
                 }
                 shared.syl.clear();
                 self.start_entering()
@@ -1908,9 +1918,11 @@ impl Selecting {
             }
             Selector::Symbol(ref mut sel) => match sel.select(offset) {
                 Some(s) => {
+                    editor.string_table.intern(&s);
+                    let sym = Symbol::Grapheme(s);
                     match self.action {
-                        SelectingAction::Insert => editor.com.insert(s),
-                        SelectingAction::Replace => editor.com.replace(s),
+                        SelectingAction::Insert => editor.com.insert(sym),
+                        SelectingAction::Replace => editor.com.replace(sym),
                     }
                     editor.com.pop_cursor();
                     self.start_entering()
@@ -1922,9 +1934,11 @@ impl Selecting {
             },
             Selector::SpecialSymmbol(ref sel) => match sel.select(offset) {
                 Some(s) => {
+                    editor.string_table.intern(&s);
+                    let sym = Symbol::Grapheme(s);
                     match self.action {
-                        SelectingAction::Insert => editor.com.insert(s),
-                        SelectingAction::Replace => editor.com.replace(s),
+                        SelectingAction::Insert => editor.com.insert(sym),
+                        SelectingAction::Replace => editor.com.replace(sym),
                     }
                     editor.com.pop_cursor();
                     self.start_entering()
@@ -2245,8 +2259,8 @@ pub struct EditorBuilder {
 impl EditorBuilder {
     pub fn new() -> Self {
         let string_table = StringTable::new();
-        let user_dict = UserDict::new(string_table.clone());
-        let history_dict = UserHistory::new(string_table.clone());
+        let user_dict = UserDict::new();
+        let history_dict = UserHistory::new();
 
         Self {
             string_table,
@@ -2299,7 +2313,6 @@ impl EditorBuilder {
         let dict = CompositeDict::new(self.static_dict.clone(), self.history_dict, self.user_dict);
 
         let word_lattice_builder = LatticeBuilder {
-            string_table: self.string_table.clone(),
             strategy: self.lookup_strategy,
         };
 
@@ -2308,7 +2321,7 @@ impl EditorBuilder {
             lambda: Decoder::LAMBDA,
         };
 
-        let mut rule_filter = RuleFilter::new(self.string_table.clone());
+        let mut rule_filter = RuleFilter::new();
         rule_filter.enable();
 
         let conversion_engine = Box::new(ChewingEngine {
@@ -2432,7 +2445,7 @@ mod tests {
         let mut builder = StringTableBuilder::new();
         builder.insert("冊");
         builder.insert("測");
-        let string_table = builder.build();
+        let mut string_table = builder.build();
         let mut dict_builder = StaticDictBuilder::new();
         dict_builder.insert(
             &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
@@ -2449,8 +2462,11 @@ mod tests {
             },
         );
         let dict = dict_builder.build();
-        let mut user_dict = UserDict::new(string_table.clone());
-        user_dict.boost(&[syl![bpmf::C, bpmf::E, bpmf::TONE4]], "測");
+        let mut user_dict = UserDict::new();
+        user_dict.boost(
+            &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
+            string_table.intern("測"),
+        );
         let mut editor = EditorBuilder::new()
             .string_table(string_table)
             .static_dict(dict)
@@ -2494,7 +2510,7 @@ mod tests {
         let mut builder = StringTableBuilder::new();
         builder.insert("冊");
         builder.insert("測");
-        let string_table = builder.build();
+        let mut string_table = builder.build();
         let mut dict_builder = StaticDictBuilder::new();
         dict_builder.insert(
             &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
@@ -2511,9 +2527,15 @@ mod tests {
             },
         );
         let dict = dict_builder.build();
-        let mut user_dict = UserDict::new(string_table.clone());
-        user_dict.boost(&[syl![bpmf::C, bpmf::E, bpmf::TONE4]], "測");
-        user_dict.boost(&[syl![bpmf::C, bpmf::E, bpmf::TONE4]], "測");
+        let mut user_dict = UserDict::new();
+        user_dict.boost(
+            &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
+            string_table.intern("測"),
+        );
+        user_dict.boost(
+            &[syl![bpmf::C, bpmf::E, bpmf::TONE4]],
+            string_table.intern("測"),
+        );
         let mut editor = EditorBuilder::new()
             .string_table(string_table)
             .static_dict(dict)
@@ -3068,7 +3090,7 @@ mod tests {
     #[test]
     fn learn_phrase_of_multi_codepoint_characters() {
         let st = StringTable::new();
-        let mut editor = EditorBuilder::new().string_table(st.clone()).build();
+        let mut editor = EditorBuilder::new().string_table(st).build();
 
         let syllables = [
             syl![bpmf::C, bpmf::E, bpmf::TONE4],
@@ -3087,7 +3109,7 @@ mod tests {
             vec![phrase.as_str()],
             learned
                 .iter()
-                .map(|it| st.get_text(it.0).unwrap())
+                .map(|it| editor.string_table().get_text(it.0).unwrap())
                 .collect::<Vec<_>>()
         );
     }

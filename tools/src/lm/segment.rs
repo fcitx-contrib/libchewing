@@ -15,11 +15,10 @@ use chewing::{
 
 pub(crate) fn segment(static_lm: &Path, words: &Path) -> Result<()> {
     let lm = StaticLm::from_reader(File::open(static_lm)?, LoadMode::Eager)?;
-    let string_table = StringTable::open(words)?;
 
     let stdin = stdin().lock();
 
-    let hist = UserHistory::new(string_table.clone());
+    let hist = UserHistory::new();
 
     let decoder = Decoder {
         lm,
@@ -27,7 +26,7 @@ pub(crate) fn segment(static_lm: &Path, words: &Path) -> Result<()> {
     };
 
     let n_threads = thread::available_parallelism()?.get();
-    let (work_send, work_recv) = crossbeam_channel::bounded::<String>(n_threads * 2);
+    let (work_send, work_recv) = crossbeam_channel::bounded::<String>(n_threads);
     let (result_send, result_recv) = crossbeam_channel::bounded::<String>(4096);
 
     let output_handle = thread::spawn(move || {
@@ -42,11 +41,13 @@ pub(crate) fn segment(static_lm: &Path, words: &Path) -> Result<()> {
     thread::scope(|s| {
         for _ in 0..n_threads {
             s.spawn(|| {
+                let mut string_table =
+                    StringTable::open(words).expect("unable to open string table");
                 loop {
                     let Ok(line) = work_recv.recv() else {
                         return;
                     };
-                    let lattice = Lattice::from_str(&line, &string_table);
+                    let lattice = Lattice::from_str(&line, &mut string_table);
                     let hypotheses = decoder.decoden(DecoderCtx { hist: &hist }, lattice, 1);
                     for hyp in hypotheses {
                         let mut segmented = String::new();

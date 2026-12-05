@@ -215,15 +215,6 @@ impl From<Syllable> for Symbol {
     }
 }
 
-impl<T> From<T> for Symbol
-where
-    T: Into<String>,
-{
-    fn from(value: T) -> Self {
-        Symbol::Grapheme(value.into())
-    }
-}
-
 /// A snapshot or user manual selection.
 ///
 /// This is used as a constraint for the decoder.

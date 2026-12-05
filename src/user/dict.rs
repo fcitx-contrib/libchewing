@@ -20,7 +20,6 @@ use crate::{
 /// User provided dictionary and preferences.
 #[derive(Debug)]
 pub struct UserDict {
-    string_table: StringTable,
     records: TrieBuf<UserDictEntry>,
 }
 
@@ -40,9 +39,8 @@ impl UserDict {
     pub const MAX: i8 = 100;
 
     /// Returns an empty UserDict.
-    pub fn new(string_table: StringTable) -> UserDict {
+    pub fn new() -> UserDict {
         UserDict {
-            string_table,
             records: TrieBuf::new(),
         }
     }
@@ -51,16 +49,16 @@ impl UserDict {
     /// If a file already exists then it will be truncated.
     pub fn init<P: AsRef<Path>>(path: P) -> Result<(), UserDictError> {
         expect_error("Failed to initialize UserDict", || {
-            let dict = Self::new(StringTable::new());
+            let dict = Self::new();
             let file = File::create(path)?;
-            dict.to_writer(file)?;
+            dict.to_writer(&StringTable::new(), file)?;
             Ok(())
         })
     }
     /// Open an UserDict file and read from it.
     pub fn open<P: AsRef<Path>>(
         path: P,
-        string_table: StringTable,
+        string_table: &mut StringTable,
     ) -> Result<UserDict, UserDictError> {
         expect_error("Failed to open user dictionary", || {
             let file = File::open(path)?;
@@ -71,7 +69,7 @@ impl UserDict {
     /// Reads user dictionary from an IO stream.
     pub fn from_reader<R: BufRead>(
         readr: R,
-        string_table: StringTable,
+        string_table: &mut StringTable,
     ) -> Result<UserDict, UserDictError> {
         expect_error("Failed to parse user dictionary", || {
             let mut records = TrieBuf::new();
@@ -103,21 +101,19 @@ impl UserDict {
                     .get_or_insert_mut(key)
                     .push(UserDictEntry { wid, boost });
             }
-            Ok(UserDict {
-                string_table,
-                records,
-            })
+            Ok(UserDict { records })
         })
     }
     /// Writes the user dictionary to an IO stream.
-    pub fn to_writer<W: Write>(&self, mut writer: W) -> Result<(), UserDictError> {
+    pub fn to_writer<W: Write>(
+        &self,
+        st: &StringTable,
+        mut writer: W,
+    ) -> Result<(), UserDictError> {
         expect_error("Unable to serialize the user dictionary", || {
             for (syllables, entries) in self.records.iter() {
                 for entry in entries {
-                    let word = self
-                        .string_table
-                        .get_text(entry.wid)
-                        .expect("Should have this word");
+                    let word = st.get_text(entry.wid).expect("Should have this word");
                     writeln!(
                         writer,
                         "{},{},{}",
@@ -130,19 +126,18 @@ impl UserDict {
             Ok(())
         })
     }
-    /// Converts `wid` to [String].
-    ///
-    /// This is a convenient method over [StringTable::get_text()].
-    pub fn get_text(&self, wid: WordId) -> Option<String> {
-        self.string_table.get_text(wid)
-    }
+    // /// Converts `wid` to [String].
+    // ///
+    // /// This is a convenient method over [StringTable::get_text()].
+    // pub fn get_text(&self, wid: WordId) -> Option<String> {
+    //     self.string_table.get_text(wid)
+    // }
     /// Inserts a new word to the user dictionary with no preference.
-    pub fn insert(&mut self, syllables: &[Syllable], word: &str) {
-        self.insert_with_pref(syllables, word, 0);
+    pub fn insert(&mut self, syllables: &[Syllable], wid: WordId) {
+        self.insert_with_pref(syllables, wid, 0);
     }
     /// Inserts a new word to the user dictionary with preference.
-    pub fn insert_with_pref(&mut self, syllables: &[Syllable], word: &str, boost: i8) {
-        let wid = self.string_table.intern(word);
+    pub fn insert_with_pref(&mut self, syllables: &[Syllable], wid: WordId, boost: i8) {
         let word_entries = self.records.get_or_insert_mut(syllables);
         match word_entries.iter_mut().find(|e| e.wid == wid) {
             Some(item) => item.boost = boost,
@@ -150,8 +145,7 @@ impl UserDict {
         }
     }
     /// Boosts the user preference by `10`.
-    pub fn boost(&mut self, syllables: &[Syllable], word: &str) {
-        let wid = self.string_table.intern(word);
+    pub fn boost(&mut self, syllables: &[Syllable], wid: WordId) {
         let word_entries = self.records.get_or_insert_mut(&syllables);
         if let Some(pos) = word_entries.iter().position(|e| e.wid == wid) {
             word_entries[pos].boost = (word_entries[pos].boost + 10).clamp(Self::MIN, Self::MAX);
@@ -160,8 +154,7 @@ impl UserDict {
         }
     }
     /// Deboosts the user preference by `10`.
-    pub fn deboost(&mut self, syllables: &[Syllable], word: &str) {
-        let wid = self.string_table.intern(word);
+    pub fn deboost(&mut self, syllables: &[Syllable], wid: WordId) {
         let word_entries = self.records.get_or_insert_mut(&syllables);
         if let Some(pos) = word_entries.iter().position(|e| e.wid == wid) {
             word_entries[pos].boost = (word_entries[pos].boost - 10).clamp(Self::MIN, Self::MAX);
@@ -170,8 +163,7 @@ impl UserDict {
         }
     }
     /// Removes the word from the user dictionary.
-    pub fn remove(&mut self, syllables: &[Syllable], word: &str) {
-        let wid = self.string_table.intern(word);
+    pub fn remove(&mut self, syllables: &[Syllable], wid: WordId) {
         let Some(word_entries) = self.records.get_mut(&syllables) else {
             return;
         };
@@ -180,8 +172,7 @@ impl UserDict {
         }
     }
     /// Sets the user preference to [MIN](Self::MIN), which removes it from candidate list.
-    pub fn ban(&mut self, syllables: &[Syllable], word: &str) {
-        let wid = self.string_table.intern(word);
+    pub fn ban(&mut self, syllables: &[Syllable], wid: WordId) {
         let word_entries = self.records.get_or_insert_mut(&syllables);
         if let Some(pos) = word_entries.iter().position(|e| e.wid == wid) {
             word_entries[pos].boost = Self::MIN;
@@ -255,10 +246,10 @@ mod tests {
 
     #[test]
     fn fuzzy_partial_prefix() {
-        let st = StringTable::new();
-        let mut dict = UserDict::new(st.clone());
+        let mut st = StringTable::new();
+        let mut dict = UserDict::new();
 
-        dict.insert(&[syl![C, E, TONE4], syl![SH, TONE4]], "測試");
+        dict.insert(&[syl![C, E, TONE4], syl![SH, TONE4]], st.intern("測試"));
         assert_eq!(
             dict.lookup(
                 &[syl![C, E, TONE4], syl![SH, TONE4]],
@@ -285,13 +276,14 @@ mod tests {
 
     #[test]
     fn iterator() {
-        let mut dict = UserDict::new(StringTable::new());
+        let mut st = StringTable::new();
+        let mut dict = UserDict::new();
 
-        dict.insert(&[syl![C, E, TONE4]], "測");
-        dict.insert(&[syl![SH, TONE4]], "試");
-        dict.insert(&[syl![C, E, TONE4], syl![SH, TONE4]], "測試");
-        dict.insert(&[syl![C, E, TONE4], syl![SH, TONE4]], "策士");
-        dict.insert(&[syl![C, E, TONE4], syl![I, AN, TONE4]], "測驗");
+        dict.insert(&[syl![C, E, TONE4]], st.intern("測"));
+        dict.insert(&[syl![SH, TONE4]], st.intern("試"));
+        dict.insert(&[syl![C, E, TONE4], syl![SH, TONE4]], st.intern("測試"));
+        dict.insert(&[syl![C, E, TONE4], syl![SH, TONE4]], st.intern("策士"));
+        dict.insert(&[syl![C, E, TONE4], syl![I, AN, TONE4]], st.intern("測驗"));
 
         let mut iter = dict.iter();
         assert_eq!(

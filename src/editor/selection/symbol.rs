@@ -54,7 +54,7 @@ impl SymbolSelector {
             None => self.category.iter().map(|cat| cat.0.clone()).collect(),
         }
     }
-    pub(crate) fn select(&mut self, n: usize) -> Option<Symbol> {
+    pub(crate) fn select(&mut self, n: usize) -> Option<String> {
         match self.cursor {
             None => {
                 if self.category.len() <= n {
@@ -67,7 +67,7 @@ impl SymbolSelector {
                     if cat.0.is_empty() {
                         None
                     } else {
-                        Some(Symbol::from(cat.0.clone()))
+                        Some(cat.0.clone())
                     }
                 } else {
                     self.cursor = Some(cat.1 as u8);
@@ -80,7 +80,7 @@ impl SymbolSelector {
                     .as_bytes()
                     .graphemes()
                     .nth(n)
-                    .map(Symbol::from)
+                    .map(String::from)
             }
         }
     }
@@ -106,9 +106,9 @@ impl SpecialSymbolSelector {
             None => Vec::new(),
         }
     }
-    pub(crate) fn select(&self, n: usize) -> Option<Symbol> {
+    pub(crate) fn select(&self, n: usize) -> Option<String> {
         self.find_category()
-            .and_then(|cat| cat.as_bytes().graphemes().skip(1).nth(n).map(Symbol::from))
+            .and_then(|cat| cat.as_bytes().graphemes().skip(1).nth(n).map(String::from))
     }
     fn find_category(&self) -> Option<&str> {
         let my_cat = self.symbol.to_char()?;
@@ -192,8 +192,8 @@ mod tests {
         let mut sel = SymbolSelector::new(reader).expect("should parse");
 
         assert_eq!(vec!["…", "※", "常用符號", "快速"], sel.menu());
-        assert_eq!(Symbol::from('…'), sel.select(0).unwrap());
-        assert_eq!(Symbol::from("快速"), sel.select(3).unwrap());
+        assert_eq!(String::from('…'), sel.select(0).unwrap());
+        assert_eq!(String::from("快速"), sel.select(3).unwrap());
     }
 
     #[test]
@@ -204,7 +204,7 @@ mod tests {
         assert_eq!(vec!["…", "※", "常用符號"], sel.menu());
         assert_eq!(None, sel.select(2));
         assert_eq!(vec!["，", "、", "。"], sel.menu());
-        assert_eq!(Symbol::from('，'), sel.select(0).unwrap());
+        assert_eq!(String::from('，'), sel.select(0).unwrap());
     }
 
     #[test]
@@ -221,7 +221,7 @@ mod tests {
     fn special_symbol_of_multi_codepoint_character_has_no_category() {
         // No category holds an emoji sequence, so the menu is empty rather
         // than the lookup panicking
-        let symbol = Symbol::from("\u{1F468}\u{200D}\u{1F469}");
+        let symbol = Symbol::Grapheme("\u{1F468}\u{200D}\u{1F469}".to_owned());
         let sel = SpecialSymbolSelector::new(symbol);
 
         assert!(sel.menu().is_empty());
@@ -238,10 +238,10 @@ mod tests {
 
     #[test]
     fn special_symbol_of_plain_character_still_works() {
-        let sel = SpecialSymbolSelector::new(Symbol::from('('));
+        let sel = SpecialSymbolSelector::new(Symbol::Grapheme('('.to_string()));
 
         assert_eq!(vec!["（", "Ⅸ"], sel.menu());
-        assert_eq!(Some(Symbol::from('（')), sel.select(0));
+        assert_eq!(Some(String::from('（')), sel.select(0));
     }
 
     #[test]
@@ -258,7 +258,7 @@ mod tests {
             sel.menu()
         );
         assert_eq!(
-            Symbol::from("\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"),
+            String::from("\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"),
             sel.select(0).unwrap()
         );
     }
@@ -275,6 +275,6 @@ mod tests {
             vec!["1\u{FE0F}\u{20E3}", "\u{908A}\u{E0100}", "\u{908A}"],
             sel.menu()
         );
-        assert_eq!(Symbol::from("\u{908A}\u{E0100}"), sel.select(1).unwrap());
+        assert_eq!(String::from("\u{908A}\u{E0100}"), sel.select(1).unwrap());
     }
 }

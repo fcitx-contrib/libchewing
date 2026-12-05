@@ -31,18 +31,17 @@ pub(crate) fn eval(search_path: &str, model_bin: &str, alpha: f64, verbose: bool
         sp.find_file(model_bin).context("find static_lm.bin")?,
         LoadMode::Lazy,
     )?;
-    let history_dict = UserHistory::new(string_table.clone());
-    let user_dict = UserDict::new(string_table.clone());
+    let history_dict = UserHistory::new();
+    let user_dict = UserDict::new();
 
     let dict = CompositeDict::new(static_dict, history_dict, user_dict);
 
     let lattice_builder = LatticeBuilder {
-        string_table: string_table.clone(),
         strategy: LookupStrategy::Standard,
     };
     let decoder = Decoder { lm, lambda: alpha };
 
-    let rule_filter = RuleFilter::new(string_table.clone());
+    let rule_filter = RuleFilter::new();
 
     let engine = ChewingEngine {
         word_lattice_builder: lattice_builder,

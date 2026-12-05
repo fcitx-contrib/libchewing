@@ -4,7 +4,6 @@ use std::{
     fs::File,
     io::{BufRead, BufReader, Read, Write},
     path::Path,
-    sync::{Arc, RwLock},
 };
 
 use log::error;
@@ -16,13 +15,9 @@ use crate::{
 };
 
 /// Fast and compact indexing of interned strings.
-///
-/// This type implements shallow [Clone] so it can be cheaply shared between
-/// components.
-#[derive(Clone)]
 pub struct StringTable {
-    inner_ro: Arc<StringTableInnerRo>,
-    inner_mut: Arc<RwLock<StringTableInnerMut>>,
+    inner_ro: StringTableInnerRo,
+    inner_mut: StringTableInnerMut,
 }
 
 struct StringTableInnerRo {
@@ -31,6 +26,7 @@ struct StringTableInnerRo {
     offset: Box<[u32]>,
 }
 
+#[derive(Default)]
 struct StringTableInnerMut {
     vec: Vec<String>,
     map: BTreeMap<String, u32>,
@@ -50,12 +46,11 @@ impl Debug for StringTable {
                     .finish_non_exhaustive()
             }
         }
-        let ro = self.inner_ro.as_ref();
-        let end = ro.buffer.len().min(100);
-        let buffer_prefix = format!("{}...", &ro.buffer[..end]);
+        let end = self.inner_ro.buffer.len().min(100);
+        let buffer_prefix = format!("{}...", &self.inner_ro.buffer[..end]);
         f.debug_struct("StringTable")
             .field("buffer", &buffer_prefix)
-            .field("offset", &IntList(&ro.offset))
+            .field("offset", &IntList(&self.inner_ro.offset))
             .finish()
     }
 }
@@ -67,15 +62,15 @@ impl StringTable {
     /// Creates an empty StringTable.
     pub fn new() -> StringTable {
         StringTable {
-            inner_ro: Arc::new(StringTableInnerRo {
+            inner_ro: StringTableInnerRo {
                 chd: Chd::new(),
                 buffer: String::new().into_boxed_str(),
                 offset: vec![].into_boxed_slice(),
-            }),
-            inner_mut: Arc::new(RwLock::new(StringTableInnerMut {
+            },
+            inner_mut: StringTableInnerMut {
                 vec: vec![],
                 map: BTreeMap::new(),
-            })),
+            },
         }
     }
     /// Reads strings from file. Automatically detect table in binary and text format.
@@ -161,34 +156,31 @@ impl StringTable {
             }
             let offset = offset.into_boxed_slice();
             Ok(StringTable {
-                inner_ro: Arc::new(StringTableInnerRo {
+                inner_ro: StringTableInnerRo {
                     chd,
                     buffer,
                     offset,
-                }),
-                inner_mut: Arc::new(RwLock::new(StringTableInnerMut {
-                    vec: vec![],
-                    map: BTreeMap::new(),
-                })),
+                },
+                inner_mut: StringTableInnerMut::default(),
             })
         })
     }
     /// Returns the number of strings in the table.
     pub fn len(&self) -> usize {
-        let ro = self.inner_ro.as_ref();
-        let lock = self.inner_mut.read().expect("StringTable lock posioned");
-        lock.vec.len() + ro.offset.len()
+        let ro = &self.inner_ro;
+        let rw = &self.inner_mut;
+        rw.vec.len() + ro.offset.len()
     }
     /// Intern the string to the runtime string pool.
-    pub fn intern(&self, word: &str) -> WordId {
+    pub fn intern(&mut self, word: &str) -> WordId {
         // check existing mapping
         if let Some(wid) = self.get_wid(word) {
             return wid;
         }
-        let mut lock = self.inner_mut.write().expect("StringTable lock posioned");
-        let wid = WordId::MIN_RUNTIME + lock.vec.len() as u32;
-        lock.vec.push(word.to_owned());
-        lock.map.insert(word.to_owned(), wid);
+        let rw = &mut self.inner_mut;
+        let wid = WordId::MIN_RUNTIME + rw.vec.len() as u32;
+        rw.vec.push(word.to_owned());
+        rw.map.insert(word.to_owned(), wid);
         WordId(wid)
     }
     /// Converts the `word` to `WordId`, returns [None] when the word does not
@@ -202,7 +194,7 @@ impl StringTable {
         if word == Self::WORD_EOS {
             return Some(WordId::EOS);
         }
-        let ro = self.inner_ro.as_ref();
+        let ro = &self.inner_ro;
         if !ro.chd.is_empty() {
             let pos = ro.chd.lookup(word);
             if let Some(w) = self.get_text(WordId(pos as u32))
@@ -211,15 +203,14 @@ impl StringTable {
                 return Some(WordId(pos as u32));
             }
         }
-        let lock = self.inner_mut.read().expect("StringTable lock posioned");
-        lock.map.get(word).map(|wid| WordId(*wid))
+        self.inner_mut.map.get(word).map(|wid| WordId(*wid))
     }
     /// Returns the index-th string in the table as `&str`, returns [None] when
     /// the word does not exist in the string table.
-    pub fn get_text(&self, wid: WordId) -> Option<String> {
+    pub fn get_text(&self, wid: WordId) -> Option<&str> {
         match wid.orig() {
             WordOrig::Static => {
-                let ro = self.inner_ro.as_ref();
+                let ro = &self.inner_ro;
                 let offset = ro.offset.get(wid.0 as usize).map(|o| *o as usize)?;
                 let offset_1 = ro
                     .offset
@@ -228,19 +219,18 @@ impl StringTable {
                     .unwrap_or(ro.buffer.len());
                 let s = offset;
                 let e = offset_1;
-                Some(ro.buffer[s..e].trim_ascii_end().to_owned())
+                Some(ro.buffer[s..e].trim_ascii_end())
             }
             WordOrig::Runtime => {
-                let lock = self.inner_mut.read().expect("StringTable lock posioned");
                 let offset = wid.as_offset();
-                lock.vec.get(offset).map(|s| s.to_owned())
+                self.inner_mut.vec.get(offset).map(|s| s.as_str())
             }
             _ => {
                 if wid == WordId::BOS {
-                    return Some(Self::WORD_BOS.to_owned());
+                    return Some(Self::WORD_BOS);
                 }
                 if wid == WordId::EOS {
-                    return Some(Self::WORD_EOS.to_owned());
+                    return Some(Self::WORD_EOS);
                 }
                 panic!("unsupported wid: {wid:x?}")
             }
