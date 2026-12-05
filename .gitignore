@@ -158,3 +158,6 @@ index-build/
 
 # direnv and nix
 .direnv/
+
+# samply
+profile.json.gz
