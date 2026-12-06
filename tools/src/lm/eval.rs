@@ -19,10 +19,6 @@ use chewing::{
 pub(crate) fn eval(search_path: &str, model_bin: &str, alpha: f64, verbose: bool) -> Result<()> {
     let sp = SearchPath::from_system_path_and_env(search_path);
 
-    let string_table = StringTable::open_bin(
-        sp.find_file("static_words.bin")
-            .context("find static_words.bin")?,
-    )?;
     let static_dict = StaticDict::open(
         sp.find_file("static_dict.bin")
             .context("find static_dict.bin")?,
@@ -71,6 +67,11 @@ pub(crate) fn eval(search_path: &str, model_bin: &str, alpha: f64, verbose: bool
     thread::scope(|s| {
         for _ in 0..n_threads {
             s.spawn(|| {
+                let mut string_table = StringTable::open_bin(
+                    sp.find_file("static_words.bin")
+                        .expect("find static_words.bin"),
+                )
+                .expect("Failed to open string table");
                 loop {
                     let Ok((input, answer)) = work_recv.recv() else {
                         return;
@@ -84,7 +85,9 @@ pub(crate) fn eval(search_path: &str, model_bin: &str, alpha: f64, verbose: bool
                                 comp.push(Symbol::Syllable(syl));
                             }
                             Err(_) => {
-                                comp.push(Symbol::Grapheme(String::from(part)));
+                                let g = String::from(part);
+                                string_table.intern(&g);
+                                comp.push(Symbol::Grapheme(g));
                             }
                         }
                     }

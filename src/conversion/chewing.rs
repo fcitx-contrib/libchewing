@@ -1,7 +1,7 @@
 use std::fmt::Debug;
 
 use bstr::ByteSlice;
-use log::{Level, debug, log_enabled};
+use log::{Level, debug, error, log_enabled};
 
 use super::{Composition, ConversionEngine, ConvertCtx, Gap, Interval, Outcome};
 use crate::conversion::{Decoder, DecoderCtx, LatticeBuilder, Span, rule::RuleFilter};
@@ -31,6 +31,9 @@ impl ConversionEngine for ChewingEngine {
             lattice,
             Self::MAX_RECALL,
         );
+        if first_pass.is_empty() {
+            error!("Failed to decode {com:?}");
+        }
         let hypothesis = self.rule_filter.rerank(ctx.string_table, first_pass);
 
         hypothesis

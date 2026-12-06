@@ -89,8 +89,6 @@ impl Decoder {
         }
 
         let paths = find_k_paths(n, &lattice, |w1, w2| self.cost_fun(ctx, w1, w2));
-
-        debug_assert!(!paths.is_empty());
         paths
     }
     /// Rank the candidate list using the decoder's cost function.
