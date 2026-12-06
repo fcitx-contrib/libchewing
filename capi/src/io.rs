@@ -39,8 +39,8 @@ use crate::{
     logger::init_scoped_logging,
     public::{
         CHEWING_CONVERSION_ENGINE, CHINESE_MODE, ChewingConfigData, ChewingContext, FULLSHAPE_MODE,
-        FUZZY_CHEWING_CONVERSION_ENGINE, HALFSHAPE_MODE, IntervalType, MAX_SELKEY,
-        SIMPLE_CONVERSION_ENGINE, SYMBOL_MODE, SelKeys,
+        FUZZY_CHEWING_CONVERSION_ENGINE, HALFSHAPE_MODE, IntervalType, MAX_CHI_SYMBOL_LEN,
+        MAX_SELKEY, SIMPLE_CONVERSION_ENGINE, SYMBOL_MODE, SelKeys,
     },
 };
 
@@ -519,7 +519,7 @@ pub unsafe extern "C" fn chewing_config_set_int(
             options.esc_clear_all_buffer = value > 0;
         }
         "chewing.auto_commit_threshold" => {
-            if !(0..=39).contains(&value) {
+            if !(0..=MAX_CHI_SYMBOL_LEN as i32).contains(&value) {
                 return ERROR;
             }
             options.auto_commit_threshold = value as usize;

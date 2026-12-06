@@ -110,7 +110,7 @@ impl Default for EditorOptions {
             disable_auto_learn_phrase: false,
             auto_learn_new_words: false,
             auto_learn_user_history: true,
-            auto_commit_threshold: 39,
+            auto_commit_threshold: 250,
             candidates_per_page: 10,
             language_mode: LanguageMode::Chinese,
             character_form: CharacterForm::Halfwidth,

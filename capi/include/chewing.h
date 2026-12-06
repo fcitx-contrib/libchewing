@@ -84,7 +84,7 @@
 /**
  * The size of internal buffer for pre-edit buffer.
  */
-#define MAX_PHONE_SEQ_LEN 50
+#define MAX_PHONE_SEQ_LEN 261
 
 /**
  * The maximum phrase size.
@@ -146,9 +146,26 @@
 
 #define CHEWING_VERSION_MAJOR 0
 
-#define CHEWING_VERSION_MINOR 13
+#define CHEWING_VERSION_MINOR 14
 
 #define CHEWING_VERSION_PATCH 0
+
+/**
+ * Default bigram to unigram back-off weight
+ */
+#define Decoder_LAMBDA 0.8
+
+/**
+ * Minimum deboosting of an entry.
+ */
+#define UserDict_MIN -100
+
+/**
+ * Maximum boosting of an entry.
+ */
+#define UserDict_MAX 100
+
+#define SyllableVec_MAX_LEN 11
 
 /**
  * Keyboard layout index.
@@ -270,7 +287,7 @@ struct ChewingContext *chewing_new2(const char *syspath,
  */
 struct ChewingContext *chewing_new3(const char *syspath,
                                     const char *userpath,
-                                    const char *enabled_dicts,
+                                    const char *_enabled_dicts,
                                     void (*logger_fn)(void *data, int level, const char *fmt, ...),
                                     void *logger_data);
 

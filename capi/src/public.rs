@@ -37,7 +37,7 @@ pub const MIN_CHI_SYMBOL_LEN: usize = 0;
 /// The maximum size of pre-edit buffer.
 pub const MAX_CHI_SYMBOL_LEN: usize = MAX_PHONE_SEQ_LEN - MAX_PHRASE_LEN;
 /// The size of internal buffer for pre-edit buffer.
-pub const MAX_PHONE_SEQ_LEN: usize = 50;
+pub const MAX_PHONE_SEQ_LEN: usize = 261;
 /// The maximum phrase size.
 pub const MAX_PHRASE_LEN: usize = 11;
 
