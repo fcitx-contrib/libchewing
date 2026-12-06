@@ -43,13 +43,19 @@ der = { version = "0.7.7", features = ["std"] }
 log = { workspace = true }
 scoped-error = "0.1.5"
 
-[dev-dependencies]
 tempfile = { workspace = true }
 
 [features]
 default = []
 sqlite = []
 sqlite-bundled = []
+
+[dev-dependencies.criterion]
+version = "0.8.2"
+
+[[bench]]
+name = "conversion"
+harness = false
 
 [profile.release]
 opt-level = 3
