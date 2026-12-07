@@ -12,6 +12,10 @@ const PATTERNS: &[&str] = &[
 const REPLACE: &[&str] = &[
     "麼", "苦", "上面", "前面", "下面", "裡面", "裡面", "對面", "後面", "市面", "面子",
 ];
+const SKIP: &[&str] = &[
+    // 廣東話常用字
+    "唔", "嘅", "咗", "喺", "佢", "乜", "咁", "啲", "嗰", "嘢", "呢個", "啲", "㗎", "喎",
+];
 
 pub(crate) fn clean() -> Result<()> {
     let stdin = stdin().lock();
@@ -40,6 +44,10 @@ pub(crate) fn clean() -> Result<()> {
         .match_kind(MatchKind::LeftmostLongest)
         .build(&patterns)
         .unwrap();
+    let skip = AhoCorasick::builder()
+        .match_kind(MatchKind::LeftmostLongest)
+        .build(SKIP)
+        .unwrap();
 
     let output_handle = thread::spawn(move || {
         let mut stdout = stdout().lock();
@@ -58,6 +66,9 @@ pub(crate) fn clean() -> Result<()> {
                         return;
                     };
                     if line.trim().is_empty() {
+                        continue;
+                    }
+                    if skip.is_match(&line) {
                         continue;
                     }
                     result_send
