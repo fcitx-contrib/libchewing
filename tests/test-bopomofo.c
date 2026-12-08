@@ -2030,7 +2030,7 @@ void test_KB_HSU()
     ok_bopomofo_buffer(ctx, "\xE3\x84\x8D" /* ㄍ */ );
     type_keystroke_by_string(ctx, " "); /* convert "ㄍ" to "ㄜ" */
     ok_bopomofo_buffer(ctx, "");
-    ok_preedit_buffer(ctx, "痾");
+    ok_preedit_buffer(ctx, "ㄜ");
     chewing_clean_preedit_buf(ctx);
 
     type_keystroke_by_string(ctx, "n");
