@@ -1,10 +1,10 @@
 //! Decode WordLattice to ranked hypotheses
 
-use std::{cmp::Ordering, collections::BTreeSet};
+use std::collections::BTreeSet;
 
 use crate::{
     conversion::{
-        Candidate, Span,
+        Candidate, OrderedF64, Span,
         word_lattice::{Edge, Lattice},
     },
     dictionary::CompositeEntry,
@@ -290,25 +290,6 @@ fn reconstruct(trails: &[(usize, &Edge)], tid: usize) -> Vec<Candidate> {
     }
     acc.reverse();
     acc
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct OrderedF64(f64);
-
-impl Eq for OrderedF64 {}
-
-impl PartialOrd for OrderedF64 {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for OrderedF64 {
-    fn cmp(&self, other: &Self) -> Ordering {
-        // total_cmp is a total order over every f64 bit pattern (incl. ±inf, NaN),
-        // so Eq/Ord invariants hold and the heap can never panic on comparison.
-        self.0.total_cmp(&other.0)
-    }
 }
 
 #[cfg(test)]

@@ -2,7 +2,10 @@
 
 use bstr::ByteSlice;
 
-use crate::{conversion::Hypothesis, dictionary::StringTable};
+use crate::{
+    conversion::{Hypothesis, OrderedF64},
+    dictionary::StringTable,
+};
 
 /// Rule based filter
 #[derive(Debug)]
@@ -20,8 +23,7 @@ const NUMBERS: &[&str] = &[
 
 #[rustfmt::skip]
 const NUM_X: &[&str] = &[
-    "年", "月", "日", "路", "巷", "弄", "鄰", "里", "號", "樓",
-    "項", "個", "隻",
+    "年", "月", "日", "路", "巷", "弄", "鄰", "里", "號", "樓", "個", "隻",
 ];
 
 #[rustfmt::skip]
@@ -42,22 +44,21 @@ impl RuleFilter {
         if !self.enabled {
             return hyp;
         }
-        let mut with_score: Vec<(i32, Hypothesis)> = hyp
+        let mut adjusted: Vec<Hypothesis> = hyp
             .into_iter()
-            .map(|hyp| {
-                let mut score: i32 = 0;
+            .map(|mut hyp| {
                 let surface = self.to_surface(st, &hyp);
                 for start in 0..surface.len() {
-                    score -= self.match_num_x(&surface[start..]);
-                    score -= self.match_nth(&surface[start..]);
+                    hyp.cost -= self.match_num_x(&surface[start..]);
+                    hyp.cost -= self.match_nth(&surface[start..]);
                 }
-                score -= self.match_more_more(&surface);
-                score -= self.match_address(&surface);
-                (score, hyp)
+                hyp.cost -= self.match_more_more(&surface);
+                hyp.cost -= self.match_address(&surface);
+                hyp
             })
             .collect();
-        with_score.sort_by_key(|p| p.0);
-        with_score.into_iter().map(|p| p.1).collect()
+        adjusted.sort_by_key(|hyp| OrderedF64(hyp.cost));
+        adjusted
     }
 
     fn to_surface(&self, st: &StringTable, hyp: &Hypothesis) -> Vec<String> {
@@ -75,46 +76,48 @@ impl RuleFilter {
             .collect()
     }
 
-    fn match_num_x(&self, cand: &[String]) -> i32 {
+    fn match_num_x(&self, cand: &[String]) -> f64 {
         if cand.len() < 2 {
-            return 0;
+            return 0.0;
         }
         if !NUMBERS.iter().any(|&n| n == cand[0]) {
-            return 0;
+            return 0.0;
         }
         if NUM_X.iter().any(|&n| n == cand[1]) {
-            return 1;
+            return 2.0;
         }
-        0
+        0.0
     }
-    fn match_address(&self, cand: &[String]) -> i32 {
+    fn match_address(&self, cand: &[String]) -> f64 {
         if cand.iter().any(|w| ADDR_CTX.iter().any(|a| a == w)) {
             let score = cand
-                .iter()
-                .filter(|w| ADDR_CTX.iter().any(|a| a == w))
-                .count() as i32;
-            if score > 1 {
-                return score;
+                .windows(2)
+                .filter(|w| {
+                    ADDR_CTX.iter().all(|a| *a != w[0]) && ADDR_CTX.iter().any(|a| *a == w[1])
+                })
+                .count() as f64;
+            if score > 1.0 {
+                return score * 2.0;
             }
         }
-        0
+        0.0
     }
-    fn match_nth(&self, cand: &[String]) -> i32 {
+    fn match_nth(&self, cand: &[String]) -> f64 {
         if cand.len() < 2 {
-            return 0;
+            return 0.0;
         }
         if cand[0] != "第" {
-            return 0;
+            return 0.0;
         }
         if NUM_X.iter().any(|&n| n == cand[1]) {
-            return 1;
+            return 2.0;
         }
-        0
+        0.0
     }
-    fn match_more_more(&self, cand: &[String]) -> i32 {
+    fn match_more_more(&self, cand: &[String]) -> f64 {
         if cand.iter().filter(|&n| n == "越").count() >= 2 {
-            return 1;
+            return 2.0;
         }
-        0
+        0.0
     }
 }
