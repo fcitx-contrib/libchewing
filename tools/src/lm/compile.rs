@@ -65,9 +65,10 @@ pub(crate) fn compile_lm(arpa: &Path, words: &Path, output: &Path) -> Result<()>
             let mut cols = line.split_whitespace();
             let log_prob: f64 = cols.next().context("Expecting log probability")?.parse()?;
             let word = cols.next().context("Expecting word")?.trim();
-            let wid = string_table
-                .get_wid(word)
-                .with_context(|| format!("Unknown word {word}"))?;
+            let Some(wid) = string_table.get_wid(word) else {
+                eprintln!("Unknown word {word}");
+                continue;
+            };
             compiler.insert_unigram(WordId(*wid), log_prob);
         }
 
@@ -76,12 +77,14 @@ pub(crate) fn compile_lm(arpa: &Path, words: &Path, output: &Path) -> Result<()>
             let log_prob: f64 = cols.next().context("Expecting log probability")?.parse()?;
             let word1 = cols.next().context("Expecting word")?.trim();
             let word2 = cols.next().context("Expecting word")?.trim();
-            let wid1 = string_table
-                .get_wid(word1)
-                .with_context(|| format!("Unknown word {word1}"))?;
-            let wid2 = string_table
-                .get_wid(word2)
-                .with_context(|| format!("Unknown word {word2}"))?;
+            let Some(wid1) = string_table.get_wid(word1) else {
+                eprintln!("Unknown word {word1}");
+                continue;
+            };
+            let Some(wid2) = string_table.get_wid(word2) else {
+                eprintln!("Unknown word {word2}");
+                continue;
+            };
             compiler.insert_bigram(WordId(*wid1), WordId(*wid2), log_prob);
         }
 

@@ -59,6 +59,7 @@ impl CompositeDict {
     pub fn lookup(&self, syllables: &[Syllable], strategy: LookupStrategy) -> Vec<CompositeEntry> {
         const SECONDARY_BOOST: i8 = -1;
         const UNCOMMON_BOOST: i8 = UserDict::MIN + 1;
+        const SUPPRESSION: i8 = UserDict::MIN / 2;
         // base value
         let mut res: Vec<_> = self
             .static_dict
@@ -79,6 +80,14 @@ impl CompositeDict {
                 res[pos].1 = hist_prob;
             } else {
                 res.push((wid, hist_prob, None));
+            }
+        }
+        // history suppression
+        for wid in self.user_history.suppressed(syllables, strategy) {
+            if let Some(pos) = res.iter().position(|cand| cand.0 == wid) {
+                res[pos].2 = Some(SUPPRESSION);
+            } else {
+                res.push((wid, f64::NEG_INFINITY, Some(SUPPRESSION)));
             }
         }
         // user boost

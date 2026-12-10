@@ -18,8 +18,9 @@ use scoped_error::{bail, expect_error, impl_context_error};
 use crate::{
     bare::{BareDecoder, BareEncoder, ext::ExtTag},
     dictionary::{LookupStrategy, StringTable, TrieBuf, TrieIter, WordId},
+    syl,
     user::corrections::CorrectionIter,
-    zhuyin::{Syllable, SyllableVec},
+    zhuyin::{Bopomofo, Syllable, SyllableVec},
 };
 
 use super::corrections::CorrectionRecord;
@@ -38,6 +39,11 @@ pub struct UserHistory {
     /// prev_wid -> (total, last_gen)
     bigram_totals: BTreeMap<WordId, (f64, u64)>,
     corrections: Corrections,
+    /// words that has same meaning and zhuyin and only differ from user choices.
+    /// e.g. 他她它
+    variant_words: TrieBuf<WordId>,
+    /// words that should be suppressed
+    suppressed: TrieBuf<WordId>,
 }
 
 /// Parameters of the user history dictionary.
@@ -122,6 +128,8 @@ impl UserHistory {
             unigram_total_last_gen: 0,
             bigram_totals: BTreeMap::new(),
             corrections: Corrections::new(),
+            variant_words: TrieBuf::new(),
+            suppressed: TrieBuf::new(),
         }
     }
     /// Initialize an empty HistoryDict on the filesystem.
@@ -258,6 +266,33 @@ impl UserHistory {
             }
             corrections.trim();
 
+            let mut variant_words = TrieBuf::new();
+            let syllables = &[syl![Bopomofo::T, Bopomofo::A]];
+            variant_words.insert(syllables, string_table.intern("他"));
+            variant_words.insert(syllables, string_table.intern("她"));
+            variant_words.insert(syllables, string_table.intern("它"));
+            variant_words.insert(syllables, string_table.intern("牠"));
+            variant_words.insert(syllables, string_table.intern("祂"));
+
+            let syllables = &[syl![Bopomofo::D, Bopomofo::E, Bopomofo::TONE5]];
+            variant_words.insert(syllables, string_table.intern("的"));
+            variant_words.insert(syllables, string_table.intern("得"));
+            variant_words.insert(syllables, string_table.intern("地"));
+
+            let mut suppressed = TrieBuf::new();
+            for corr in corrections.iter() {
+                if let Some(v) = variant_words.get(&corr.syllables)
+                    && v.contains(&corr.wid)
+                {
+                    for w in v {
+                        if *w == corr.wid {
+                            continue;
+                        }
+                        suppressed.insert(&corr.syllables, *w);
+                    }
+                }
+            }
+
             Ok(UserHistory {
                 half_life,
                 generation,
@@ -267,6 +302,8 @@ impl UserHistory {
                 unigram_total_last_gen,
                 bigram_totals,
                 corrections,
+                variant_words,
+                suppressed,
             })
         })
     }
@@ -557,6 +594,15 @@ impl UserHistory {
         syllables: &[Syllable],
         wid: WordId,
     ) {
+        if let Some(list) = self.variant_words.get(syllables).map(ToOwned::to_owned) {
+            self.suppressed.get_or_insert_mut(syllables).clear();
+            for w in list {
+                if w != wid {
+                    self.remove(syllables, w);
+                    self.suppressed.insert(syllables, w);
+                }
+            }
+        }
         self.corrections
             .observe(left_wid, right_wid, syllables, wid);
     }
@@ -585,8 +631,10 @@ impl UserHistory {
             LookupStrategy::Standard => self
                 .unigrams
                 .get(syllables)
-                .map(|entries| entries.iter().map(score).collect())
-                .unwrap_or_default(),
+                .unwrap_or_default()
+                .into_iter()
+                .map(score)
+                .collect(),
             LookupStrategy::FuzzyPartialPrefix => self
                 .unigrams
                 .lookup(syllables, strategy)
@@ -594,6 +642,14 @@ impl UserHistory {
                 .map(score)
                 .collect(),
         }
+    }
+    /// Return all words that are suppressed.
+    pub fn suppressed(&self, syllables: &[Syllable], strategy: LookupStrategy) -> Vec<WordId> {
+        self.suppressed
+            .lookup(syllables, strategy)
+            .into_iter()
+            .map(|w| *w)
+            .collect()
     }
     /// Returns bigram probability in log10 space.
     pub fn bigram(&self, prev_wid: WordId, wid: WordId) -> f64 {
