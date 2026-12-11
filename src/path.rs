@@ -218,6 +218,15 @@ fn data_dir() -> Option<PathBuf> {
         debug!("Found CHEWING_USER_PATH: {}", path);
         return Some(path.into());
     }
+
+    let default_data_dir = project_data_dir();
+    if let Some(path) = &default_data_dir {
+        if file_exists(&path) && path.is_dir() {
+            debug!("Use default userpath: {}", path.display());
+            return default_data_dir;
+        }
+    }
+
     if let Some(path) = legacy_data_dir() {
         if file_exists(&path) && path.is_dir() {
             debug!("Found legacy userpath: {}", path.display());
