@@ -142,19 +142,22 @@ impl SearchPath {
     /// The returned value depends on the operating system and is either a
     /// Some, containing a value from the following table, or a None.
     ///
+    /// On Windows we don't use `%APPDATA%` because that folder may be
+    /// virtualized in AppContainer or MSIX applications.
+    ///
     /// |Platform | Base                                     | Example                                                     |
     /// | ------- | ---------------------------------------- | ------------------------------------------------------------|
     /// | Linux   | `$XDG_DATA_HOME` or `$HOME`/.local/share | /home/alice/.local/share/chewing                            |
     /// | macOS   | `$HOME`/Library/Application Support      | /Users/Alice/Library/Application Support/im.chewing.Chewing |
-    /// | Windows | `{FOLDERID_RoamingAppData}`              | C:\Users\Alice\AppData\Roaming\chewing\Chewing\data         |
+    /// | Windows | `%USERPROFILE%`                          | C:\Users\Alice\Chewing                                      |
     ///
     /// Legacy path is automatically detected and used
     ///
-    /// |Platform | Base           | Example                            |
-    /// | ------- | -------------- | --------------------- ------------ |
-    /// | Linux   | `$HOME`        | /home/alice/.chewing               |
-    /// | macOS   | /Library       | /Library/ChewingOSX                |
-    /// | Windows | `$USERPROFILE` | C:\Users\Alice\ChewingTextService  |
+    /// |Platform | Base            | Example                            |
+    /// | ------- | --------------- | --------------------- ------------ |
+    /// | Linux   | `$HOME`         | /home/alice/.chewing               |
+    /// | macOS   | /Library        | /Library/ChewingOSX                |
+    /// | Windows | `%USERPROFILE%` | C:\Users\Alice\ChewingTextService  |
     ///
     /// Users can set the `CHEWING_USER_PATH` environment variable to
     /// override the default path.
@@ -233,9 +236,7 @@ fn data_dir() -> Option<PathBuf> {
 fn project_data_dir() -> Option<PathBuf> {
     #[cfg(target_os = "windows")]
     {
-        if let Ok(path) = env::var("AppData") {
-            return Some(PathBuf::from(path).join("Chewing"));
-        }
+        return env::home_dir().map(|path| path.join("Chewing"));
     }
     #[cfg(target_os = "macos")]
     {
