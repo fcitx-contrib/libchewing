@@ -22,6 +22,8 @@ What's New in libchewing 0.14.0 (unreleased)
   - BREAKING: many rust API have changed or removed. Check the API documentation
     for details.
   - BREAKING: the `enabled_dicts` parameter of `chewing_new3()` is now an no-op.
+  - BREAKING: on Windows the default user data directory has been moved to
+    %USERPROFILE%/Chewing to avoid MSIX virtualization of %APPDATA%.
   - editor: added initial support for custom keybindings.
   - editor: added new options `chewing.auto_learn_user_history` and
     `chewing.auto_learn_new_words`.
