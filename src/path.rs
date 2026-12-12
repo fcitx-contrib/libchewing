@@ -227,6 +227,15 @@ fn data_dir() -> Option<PathBuf> {
         }
     }
 
+    // This path should only be taken with unmgrated MSIX app
+    #[cfg(target_os = "windows")]
+    if let Some(path) = legacy_windows_data_dir() {
+        if file_exists(&path) && path.is_dir() {
+            debug!("Found %APPDATA% userpath: {}", path.display());
+            return Some(path);
+        }
+    }
+
     if let Some(path) = legacy_data_dir() {
         if file_exists(&path) && path.is_dir() {
             debug!("Found legacy userpath: {}", path.display());
@@ -267,6 +276,13 @@ fn project_data_dir() -> Option<PathBuf> {
         }
         env::home_dir().map(|path| path.join(".local").join("share").join("chewing"))
     }
+}
+
+#[cfg(target_os = "windows")]
+fn legacy_windows_data_dir() -> Option<PathBuf> {
+    env::var("AppData")
+        .ok()
+        .map(|p| PathBuf::from(p).join("Chewing"))
 }
 
 fn legacy_data_dir() -> Option<PathBuf> {
