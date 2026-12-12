@@ -26,7 +26,7 @@ const CURRENT_VERSION_PREFIX: &str = "v4";
 // On Windows if a low integrity process tries to write to a higher integrity
 // process, it fails with PermissionDenied error. Current `fs::exists()` in Rust
 // happens to use CreateFile to check if a file exists that triggers this error.
-fn file_exists(path: &Path) -> bool {
+pub(crate) fn file_exists(path: &Path) -> bool {
     match fs::exists(path) {
         Ok(true) => true,
         Ok(false) => false,

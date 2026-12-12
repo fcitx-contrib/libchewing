@@ -1,19 +1,65 @@
 //! Migrate from older chewing versions.
 
 use std::{
+    env,
     fmt::Display,
     fs::{self, File},
     io::Write,
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 #[cfg(target_family = "unix")]
 use std::os::unix::fs::OpenOptionsExt;
 
 use log::info;
-use scoped_error::{expect_error, impl_context_error};
+use scoped_error::{bail, expect_error, impl_context_error};
 
-use crate::{dictionary::Trie, zhuyin::Syllable};
+use crate::{dictionary::Trie, path::file_exists, zhuyin::Syllable};
+
+/// Detects whether Windows data dir migration is needed.
+pub fn should_migrate_windows_datadir() -> bool {
+    if cfg!(not(target_os = "windows")) {
+        return false;
+    }
+    let default_data_dir = env::home_dir().map(|path| path.join("Chewing"));
+    if let Some(path) = default_data_dir
+        && file_exists(&path)
+        && path.is_dir()
+    {
+        return false;
+    }
+    if let Ok(path) = env::var("AppData") {
+        let path = PathBuf::from(path).join("Chewing");
+        if file_exists(&path) && path.is_dir() {
+            return true;
+        }
+    }
+    false
+}
+
+/// Migrates Windows data dir to %USERPROFILE%.
+pub fn migrate_windows_datadir() -> Result<(), MigrateV4Error> {
+    expect_error("Failed to migrate Windows data dir", || {
+        if cfg!(not(target_os = "windows")) {
+            bail!("Target OS was not Windows");
+        }
+        let Some(default_data_dir) = env::home_dir().map(|path| path.join("Chewing")) else {
+            bail!("Failed to get USERPROFILE dir");
+        };
+        fs::create_dir_all(&default_data_dir)?;
+
+        let Ok(path) = env::var("AppData") else {
+            bail!("Failed to get APPDATA dir");
+        };
+        let path = PathBuf::from(path).join("Chewing");
+        if !file_exists(&path) || !path.is_dir() {
+            bail!("%APPDATA%/Chewing is not a valid directory");
+        }
+        fs::rename(&path, &default_data_dir)?;
+
+        Ok(())
+    })
+}
 
 /// Detects whether v4 migration is needed.
 pub fn should_migrate_from_v3(base_path: &Path) -> bool {

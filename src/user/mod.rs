@@ -11,4 +11,6 @@ pub use self::history::{
     BiEntry, BiEntryIter, UniEntry, UniEntryIter, UserHistory, UserHistoryError, UserHistoryParam,
 };
 pub use self::migrate::migrate_v3_to_v4;
+pub use self::migrate::migrate_windows_datadir;
 pub use self::migrate::should_migrate_from_v3;
+pub use self::migrate::should_migrate_windows_datadir;
