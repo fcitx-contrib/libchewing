@@ -158,15 +158,18 @@ impl Decoder {
 
 #[inline]
 fn correction_bonus(w1: &Candidate, w2: &Candidate, cost: f64) -> f64 {
+    let mut bonus = 0.0;
     if w2.corr.lefts.contains(&w1.wid) {
-        EXACT_BONUS.max(cost)
+        bonus = EXACT_BONUS * w2.src.len().max(1) as f64;
     } else if w1.corr.rights.contains(&w2.wid) {
-        EXACT_BONUS.max(cost)
+        bonus = EXACT_BONUS * w1.src.len().max(1) as f64;
     } else if w2.corr.global {
-        GLOBAL_BONUS.max(cost)
-    } else {
-        0.0
+        bonus = GLOBAL_BONUS * w2.src.len().max(1) as f64;
     }
+    if bonus > 0.0 {
+        bonus = bonus.max(cost);
+    }
+    bonus
 }
 
 const MANUAL_BOOST_FACTOR: f64 = 5.0;
