@@ -152,7 +152,7 @@ impl Decoder {
         };
         let manual_gain = raw_user_pref as f64 / 100.0;
         let corr_bonus = correction_bonus(w1, w2, cost);
-        cost - MANUAL_BOOST_FACTOR * manual_gain - corr_bonus
+        cost - MANUAL_BOOST_FACTOR * w2.src.len().max(1) as f64 * manual_gain - corr_bonus
     }
 }
 
