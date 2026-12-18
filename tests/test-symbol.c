@@ -315,6 +315,31 @@ static const TestData SYMBOL[] = {
     {"`<R>3<R><R>7<E>", "\xEF\xBC\xBC" /* ＼ */ },
 };
 
+static const TestData EMOJI[] = {
+    /* single code point emoji added in Emoji 18.0 and 14.0 */
+    {"`<R>4<R>2<E>", "\xF0\x9F\xAB\xAB" /* 🫫 U+1FAEB cracking face */ },
+    {"`<R>4<R>1<E>", "\xF0\x9F\xAB\xA0" /* 🫠 U+1FAE0 melting face */ },
+    {"`<R><R>2<R><R><R><R><R><R><R><R><R><R><R><R><R><R><R><R><R><R><R>6<E>",
+     "\xF0\x9F\xAA\x8D" /* 🪍 U+1FA8D net with handle */ },
+    /* emoji with emoji presentation selector U+FE0F */
+    {"`<R>4<R><R><R><R><R><R><R><R><R><R><R><R><R>9<E>",
+     "\xE2\x9D\xA4\xEF\xB8\x8F" /* ❤️ U+2764 U+FE0F red heart */ },
+    /* 旅遊與地點 */
+    {"`<R>8<R><R><R><R><R><R><R><R><R><R><R>7<E>",
+     "\xF0\x9F\x9B\x99" /* 🛙 U+1F6D9 lighthouse */ },
+    {"`<R>8<R><R><R><R><R><R><R><R><R><R><R><R>7<E>",
+     "\xE2\x9C\x88\xEF\xB8\x8F" /* ✈️ U+2708 U+FE0F airplane */ },
+    /* 旗幟 */
+    {"`<R><R>45<E>", "\xF0\x9F\x8F\xB3\xEF\xB8\x8F" /* 🏳️ U+1F3F3 U+FE0F white flag */ },
+    {"`<R><R>46<E>",
+     "\xF0\x9F\x8F\xB3\xEF\xB8\x8F\xE2\x80\x8D\xF0\x9F\x8C\x88" /* 🏳️‍🌈 rainbow flag (ZWJ) */ },
+    {"`<R><R>4<R><R><R><R><R><R><R><R><R><R><R><R><R><R><R><R><R><R><R><R><R><R><R><R>4<E>",
+     "\xF0\x9F\x87\xB9\xF0\x9F\x87\xBC" /* 🇹🇼 flag: Taiwan (regional indicators) */ },
+    {"`<R><R>4<R><R><R><R><R><R><R><R><R><R><R><R><R><R><R><R><R><R><R><R><R><R><R><R><R><R>0<E>",
+     "\xF0\x9F\x8F\xB4\xF3\xA0\x81\xA7\xF3\xA0\x81\xA2\xF3\xA0\x81\xB7\xF3\xA0\x81\xAC\xF3\xA0\x81\xB3\xF3\xA0\x81\xBF"
+     /* 🏴󠁧󠁢󠁷󠁬󠁳󠁿 flag: Wales (tag sequence), last candidate */ },
+};
+
 static const char *CAND[] = {
     "⋯" /* … */ ,
     "\xE2\x80\xBB" /* ※ */ ,
@@ -333,11 +358,13 @@ static const char *CAND[] = {
     "人物與身體",
     "動物、大自然",
     "飲食",
+    "旅遊與地點",
     "時間",
     "天象與天氣",
     "節慶與活動",
     "物品",
     "符號與標示",
+    "旗幟",
 };
 
 void test_type_symbol()
@@ -394,10 +421,60 @@ void test_symbol_count()
     chewing_delete(ctx);
 }
 
+void test_type_emoji()
+{
+    ChewingContext *ctx;
+    size_t i;
+
+    ctx = chewing_new();
+    start_testcase(ctx);
+
+    chewing_set_candPerPage(ctx, 10);
+    chewing_set_maxChiSymbolLen(ctx, 16);
+
+    for (i = 0; i < ARRAY_SIZE(EMOJI); ++i) {
+        type_keystroke_by_string(ctx, EMOJI[i].token);
+        ok_preedit_buffer(ctx, "");
+        ok_commit_buffer(ctx, EMOJI[i].expected);
+    }
+
+    chewing_delete(ctx);
+}
+
+void test_emoji_count()
+{
+    static const struct {
+        const char *token;
+        const char *category;
+        int expected;
+    } COUNT[] = {
+        {"`<R>4", "表情與情緒", 164},
+        {"`<R>8", "旅遊與地點", 141},
+        /* each multi code point flag is one candidate (grapheme cluster) */
+        {"`<R><R>4", "旗幟", 270},
+    };
+    ChewingContext *ctx;
+    size_t i;
+    int total;
+
+    for (i = 0; i < ARRAY_SIZE(COUNT); ++i) {
+        ctx = chewing_new();
+        start_testcase(ctx);
+
+        type_keystroke_by_string(ctx, COUNT[i].token);
+        total = chewing_cand_TotalChoice(ctx);
+        ok(total == COUNT[i].expected, "total candidate for %s is %d, shall be %d",
+           COUNT[i].category, total, COUNT[i].expected);
+
+        chewing_delete(ctx);
+    }
+}
+
 void test_symbol()
 {
     test_symbol_cand_page();
     test_symbol_count();
+    test_emoji_count();
 }
 
 void test_nocand_symbol()
@@ -428,6 +505,7 @@ int main(int argc, char *argv[])
     putenv("CHEWING_USER_PATH=" TEST_HASH_DIR);
 
     test_type_symbol();
+    test_type_emoji();
     test_symbol();
     test_nocand_symbol();
 
