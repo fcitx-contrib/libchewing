@@ -48,6 +48,7 @@ What's New in libchewing 0.14.0 (unreleased)
   - editor: simple conversion mode now auto commit first word for any
     non-selecting key.
   - editor: add initial support for rule based re-ranking.
+  - data: update symbols.dat to include full emoji sets.
 
 
 What's New in libchewing 0.13.1 (July 15, 2026)
