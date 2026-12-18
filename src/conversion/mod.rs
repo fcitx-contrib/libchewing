@@ -149,6 +149,12 @@ impl Candidate {
             ..Default::default()
         }
     }
+    pub(crate) fn end() -> Candidate {
+        Candidate {
+            wid: WordId::EOS,
+            ..Default::default()
+        }
+    }
     pub(crate) fn unknown() -> Candidate {
         Candidate {
             wid: WordId::UNKNOWN,

@@ -229,10 +229,20 @@ where
         }
     }
 
+    let end = Candidate::end();
     let mut finals: Vec<KEntry> = layers[len]
         .iter()
         .flat_map(|(_, es)| es.iter().copied())
         .collect();
+
+    // Close the path with EOS.
+    for e in &mut finals {
+        if e.tid != 0 {
+            let last = &trails[e.tid].1.cand;
+            e.cost += cost_fn(last, &end);
+        }
+    }
+
     finals.sort_by_key(|e| OrderedF64(e.cost));
     finals
         .into_iter()
@@ -315,8 +325,12 @@ mod test {
         }
     }
 
-    fn simple_cost(_c1: &Candidate, _c2: &Candidate) -> f64 {
-        1.0
+    fn simple_cost(_c1: &Candidate, c2: &Candidate) -> f64 {
+        if c2.wid == WordId::BOS || c2.wid == WordId::EOS {
+            0.0
+        } else {
+            1.0
+        }
     }
 
     #[test]
@@ -351,7 +365,11 @@ mod test {
     }
 
     fn multiple_cost(_c1: &Candidate, c2: &Candidate) -> f64 {
-        c2.wid.0 as f64
+        if c2.wid == WordId::BOS || c2.wid == WordId::EOS {
+            0.0
+        } else {
+            c2.wid.0 as f64
+        }
     }
 
     #[test]

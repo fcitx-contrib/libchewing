@@ -1665,6 +1665,8 @@ void test_Acknowledge()
 {
     ChewingContext *ctx;
 
+    clean_userphrase();
+
     ctx = chewing_new();
     start_testcase(ctx);
 
