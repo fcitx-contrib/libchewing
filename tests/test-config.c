@@ -50,6 +50,7 @@ void test_has_option()
         ,"chewing.esc_clear_all_buffer"
         ,"chewing.keyboard_type"
         ,"chewing.auto_commit_threshold"
+        ,"chewing.auto_commit_symbols"
         ,"chewing.phrase_choice_rearward"
         ,"chewing.selection_keys"
         ,"chewing.character_form"
@@ -138,6 +139,9 @@ void test_default_value_options()
             "chewing.auto_commit_threshold") == MAX_CHI_SYMBOL_LEN,
        "default chewing.auto_commit_threshold shall be %d",
        MAX_CHI_SYMBOL_LEN);
+
+    ok(chewing_config_get_int(ctx, "chewing.auto_commit_symbols") == 1,
+       "default chewing.auto_commit_symbols shall be 1");
 
     ok(chewing_config_get_int(ctx, "chewing.user_phrase_add_direction") == 0,
         "default chewing.user_phrase_add_direction shall be 0");

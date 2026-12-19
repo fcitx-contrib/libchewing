@@ -1435,6 +1435,42 @@ void test_Numlock_numeric_input()
     chewing_delete(ctx);
 }
 
+void test_Numlock_numeric_input_no_auto_commit()
+{
+    const TestData NUMLOCK_INPUT[] = {
+        {"<N0>", "0"},
+        {"<N1>", "1"},
+        {"<N2>", "2"},
+        {"<N3>", "3"},
+        {"<N4>", "4"},
+        {"<N5>", "5"},
+        {"<N6>", "6"},
+        {"<N7>", "7"},
+        {"<N8>", "8"},
+        {"<N9>", "9"},
+        {"<N+>", "+"},
+        {"<N->", "-"},
+        {"<N*>", "*"},
+        {"<N/>", "/"},
+        {"<N.>", "."},
+    };
+    size_t i;
+    ChewingContext *ctx;
+
+    ctx = chewing_new();
+    start_testcase(ctx);
+    chewing_set_maxChiSymbolLen(ctx, 16);
+    chewing_config_set_int(ctx, "chewing.auto_commit_symbols", 0);
+
+    for (i = 0; i < ARRAY_SIZE(NUMLOCK_INPUT); ++i) {
+        type_keystroke_by_string(ctx, NUMLOCK_INPUT[i].token);
+        ok_preedit_buffer(ctx, NUMLOCK_INPUT[i].expected);
+        chewing_clean_preedit_buf(ctx);
+    }
+
+    chewing_delete(ctx);
+}
+
 void test_Numlock_select_candidate()
 {
     const TestData NUMLOCK_SELECT[] = {
@@ -1467,6 +1503,7 @@ void test_Numlock_select_candidate()
 void test_Numlock()
 {
     test_Numlock_numeric_input();
+    test_Numlock_numeric_input_no_auto_commit();
     test_Numlock_select_candidate();
 }
 
@@ -1483,6 +1520,24 @@ void test_Space_empty_buffer()
     type_keystroke_by_string(ctx, " ");
     ok_preedit_buffer(ctx, "");
     ok_commit_buffer(ctx, " ");
+
+    chewing_delete(ctx);
+}
+
+void test_Space_empty_buffer_no_auto_commit()
+{
+    ChewingContext *ctx;
+
+    clean_userphrase();
+
+    ctx = chewing_new();
+    start_testcase(ctx);
+    chewing_set_spaceAsSelection(ctx, 1);
+    chewing_config_set_int(ctx, "chewing.auto_commit_symbols", 0);
+
+    type_keystroke_by_string(ctx, " ");
+    ok_preedit_buffer(ctx, " ");
+    ok_commit_buffer(ctx, "");
 
     chewing_delete(ctx);
 }
@@ -1577,6 +1632,7 @@ void test_Space_selection_insert_eng_mode()
 void test_Space()
 {
     test_Space_empty_buffer();
+    test_Space_empty_buffer_no_auto_commit();
     test_Space_selection_word();
     test_Space_selection_symbol();
     test_Space_selection_insert_eng_mode();
@@ -1941,10 +1997,57 @@ void test_auto_commit_symbol()
     chewing_delete(ctx);
 }
 
+void test_auto_commit_symbol_no_auto_commit()
+{
+    ChewingContext *ctx;
+
+    ctx = chewing_new();
+    start_testcase(ctx);
+    chewing_config_set_int(ctx, "chewing.auto_commit_symbols", 0);
+
+    type_keystroke_by_string(ctx, "`31hk4g4" /* ，測試 */ );
+    ok_preedit_buffer(ctx, "，測試");
+
+    chewing_delete(ctx);
+}
+
+void test_auto_commit_symbol_english_mode()
+{
+    ChewingContext *ctx;
+
+    ctx = chewing_new();
+    start_testcase(ctx);
+    chewing_set_ChiEngMode(ctx, SYMBOL_MODE);
+
+    type_keystroke_by_string(ctx, "test");
+    ok_preedit_buffer(ctx, "");
+    ok_commit_buffer(ctx, "t");
+
+    chewing_delete(ctx);
+}
+
+void test_auto_commit_symbol_english_mode_no_auto_commit()
+{
+    ChewingContext *ctx;
+
+    ctx = chewing_new();
+    start_testcase(ctx);
+    chewing_set_ChiEngMode(ctx, SYMBOL_MODE);
+    chewing_config_set_int(ctx, "chewing.auto_commit_symbols", 0);
+
+    type_keystroke_by_string(ctx, "test");
+    ok_preedit_buffer(ctx, "test");
+
+    chewing_delete(ctx);
+}
+
 void test_auto_commit()
 {
     test_auto_commit_phrase();
     test_auto_commit_symbol();
+    test_auto_commit_symbol_no_auto_commit();
+    test_auto_commit_symbol_english_mode();
+    test_auto_commit_symbol_english_mode_no_auto_commit();
 }
 
 void test_interval()

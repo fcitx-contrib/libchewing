@@ -86,6 +86,7 @@ pub struct EditorOptions {
     pub auto_learn_new_words: bool,
     pub auto_learn_user_history: bool,
     pub auto_commit_threshold: usize,
+    pub auto_commit_symbols: bool,
     pub candidates_per_page: usize,
     pub language_mode: LanguageMode,
     pub character_form: CharacterForm,
@@ -111,6 +112,7 @@ impl Default for EditorOptions {
             auto_learn_new_words: false,
             auto_learn_user_history: true,
             auto_commit_threshold: 250,
+            auto_commit_symbols: true,
             candidates_per_page: 10,
             language_mode: LanguageMode::Chinese,
             character_form: CharacterForm::Halfwidth,
@@ -1339,17 +1341,29 @@ impl Entering {
                     Transition::ToState(Box::new(Selecting::new_special_symbol(editor, symbol)))
                 }
             }
-            None if editor.com.is_empty() => {
-                match editor.options.character_form {
-                    CharacterForm::Halfwidth => editor.commit_buffer.push(ev.ksym.to_unicode()),
-                    CharacterForm::Fullwidth => {
-                        let ch = full_width_symbol_input(ev.ksym.to_unicode());
-                        editor.commit_buffer.push(ch)
+            None => match editor.options.character_form {
+                CharacterForm::Halfwidth => {
+                    if editor.com.is_empty() && editor.options.auto_commit_symbols {
+                        editor.commit_buffer.clear();
+                        editor.commit_buffer.push(ev.ksym.to_unicode());
+                        self.spin_commit()
+                    } else {
+                        editor.insert_grapheme(ev.ksym.to_unicode());
+                        self.spin_absorb()
                     }
                 }
-                self.spin_commit()
-            }
-            None => self.spin_ignore(),
+                CharacterForm::Fullwidth => {
+                    let char_ = full_width_symbol_input(ev.ksym.to_unicode());
+                    if editor.com.is_empty() && editor.options.auto_commit_symbols {
+                        editor.commit_buffer.clear();
+                        editor.commit_buffer.push(char_);
+                        self.spin_commit()
+                    } else {
+                        editor.insert_grapheme(char_);
+                        self.spin_absorb()
+                    }
+                }
+            },
         }
     }
     fn start_quick_select_or_input_key(
@@ -1369,17 +1383,29 @@ impl Entering {
                     self.spin_bell()
                 }
             }
-            None if editor.com.is_empty() => {
-                match editor.options.character_form {
-                    CharacterForm::Halfwidth => editor.commit_buffer.push(ev.ksym.to_unicode()),
-                    CharacterForm::Fullwidth => {
-                        let ch = full_width_symbol_input(ev.ksym.to_unicode());
-                        editor.commit_buffer.push(ch)
+            None => match editor.options.character_form {
+                CharacterForm::Halfwidth => {
+                    if editor.com.is_empty() && editor.options.auto_commit_symbols {
+                        editor.commit_buffer.clear();
+                        editor.commit_buffer.push(ev.ksym.to_unicode());
+                        self.spin_commit()
+                    } else {
+                        editor.insert_grapheme(ev.ksym.to_unicode());
+                        self.spin_absorb()
                     }
                 }
-                self.spin_commit()
-            }
-            None => self.spin_ignore(),
+                CharacterForm::Fullwidth => {
+                    let char_ = full_width_symbol_input(ev.ksym.to_unicode());
+                    if editor.com.is_empty() && editor.options.auto_commit_symbols {
+                        editor.commit_buffer.clear();
+                        editor.commit_buffer.push(char_);
+                        self.spin_commit()
+                    } else {
+                        editor.insert_grapheme(char_);
+                        self.spin_absorb()
+                    }
+                }
+            },
         }
     }
     fn start_symbol_input(&self, editor: &mut SharedState) -> Transition {
@@ -1564,7 +1590,7 @@ impl State for Entering {
                 }
             }
             _ if ev.ksym.is_keypad() && ev.is_state_on(KeyState::NumLock) => {
-                if shared.com.is_empty() {
+                if shared.com.is_empty() && shared.options.auto_commit_symbols {
                     shared.commit_buffer.clear();
                     shared.commit_buffer.push(ev.ksym.to_unicode());
                     self.spin_commit()
@@ -1584,7 +1610,7 @@ impl State for Entering {
                     LanguageMode::Chinese if ev.ksym == SYM_SPACE => {
                         match shared.options.character_form {
                             CharacterForm::Halfwidth => {
-                                if shared.com.is_empty() {
+                                if shared.com.is_empty() && shared.options.auto_commit_symbols {
                                     shared.commit_buffer.clear();
                                     shared.commit_buffer.push(ev.ksym.to_unicode());
                                     self.spin_commit()
@@ -1595,7 +1621,7 @@ impl State for Entering {
                             }
                             CharacterForm::Fullwidth => {
                                 let char_ = full_width_symbol_input(ev.ksym.to_unicode());
-                                if shared.com.is_empty() {
+                                if shared.com.is_empty() && shared.options.auto_commit_symbols {
                                     shared.commit_buffer.clear();
                                     shared.commit_buffer.push(char_);
                                     self.spin_commit()
@@ -1630,7 +1656,7 @@ impl State for Entering {
                         if ev.ksym.is_unicode() {
                             match shared.options.character_form {
                                 CharacterForm::Halfwidth => {
-                                    if shared.com.is_empty() {
+                                    if shared.com.is_empty() && shared.options.auto_commit_symbols {
                                         // FIXME we should ignore these keys if pre-edit is empty
                                         shared.commit_buffer.clear();
                                         shared.commit_buffer.push(ev.ksym.to_unicode());
@@ -1642,7 +1668,7 @@ impl State for Entering {
                                 }
                                 CharacterForm::Fullwidth => {
                                     let char_ = full_width_symbol_input(ev.ksym.to_unicode());
-                                    if shared.com.is_empty() {
+                                    if shared.com.is_empty() && shared.options.auto_commit_symbols {
                                         shared.commit_buffer.clear();
                                         shared.commit_buffer.push(char_);
                                         return self.spin_commit();
@@ -1661,7 +1687,7 @@ impl State for Entering {
                         }
                         match shared.options.character_form {
                             CharacterForm::Halfwidth => {
-                                if shared.com.is_empty() {
+                                if shared.com.is_empty() && shared.options.auto_commit_symbols {
                                     // FIXME we should ignore these keys if pre-edit is empty
                                     shared.commit_buffer.clear();
                                     shared.commit_buffer.push(ev.ksym.to_unicode());
@@ -1673,7 +1699,7 @@ impl State for Entering {
                             }
                             CharacterForm::Fullwidth => {
                                 let char_ = full_width_symbol_input(ev.ksym.to_unicode());
-                                if shared.com.is_empty() {
+                                if shared.com.is_empty() && shared.options.auto_commit_symbols {
                                     shared.commit_buffer.clear();
                                     shared.commit_buffer.push(char_);
                                     self.spin_commit()
