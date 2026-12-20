@@ -557,6 +557,7 @@
 高潮后
 龍后
 發出后
+个
 
 # Imported from OpenCC
 # https://github.com/BYVoid/OpenCC/blob/1a06fa49541db0e24bebd6a314e4500957b28ad2/data/dictionary/STCharacters.txt
