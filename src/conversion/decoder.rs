@@ -100,17 +100,22 @@ impl Decoder {
         &self,
         ctx: DecoderCtx<'_>,
         prevs: Vec<CompositeEntry>,
+        nexts: Vec<CompositeEntry>,
         candidates: Vec<CompositeEntry>,
     ) -> Vec<CompositeEntry> {
         let span = Span::default();
-        let mut ranked = Vec::with_capacity(prevs.len() * candidates.len());
+        let mut ranked = Vec::with_capacity(prevs.len() * nexts.len() * candidates.len());
         for cand in &candidates {
             for prev in &prevs {
-                let cost = self.cost_fun(ctx, &prev.to_candidate(span), &cand.to_candidate(span));
-                ranked.push((OrderedF64(cost), cand));
+                for next in &nexts {
+                    let prev_cand = &prev.to_candidate(span);
+                    let next_cand = &next.to_candidate(span);
+                    let cand_cand = &cand.to_candidate(span);
+                    let cost = self.cost_fun(ctx, prev_cand, cand_cand)
+                        + self.cost_fun(ctx, cand_cand, next_cand);
+                    ranked.push((OrderedF64(cost), cand));
+                }
             }
-            let cost = self.cost_fun(ctx, &Candidate::beginning(), &cand.to_candidate(span));
-            ranked.push((OrderedF64(cost), cand));
         }
         let mut seen = BTreeSet::new();
         ranked.sort_by_key(|(cost, _)| *cost);

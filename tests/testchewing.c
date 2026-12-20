@@ -60,6 +60,7 @@ int main(int argc, char *argv[])
     chewing_set_spaceAsSelection(ctx, 1);
     chewing_config_set_int(ctx, "chewing.auto_snapshot_selections", 0);
     chewing_config_set_int(ctx, "chewing.conversion_engine", CHEWING_CONVERSION_ENGINE);
+    chewing_config_set_int(ctx, "chewing.sort_candidates_by_frequency", 0);
 
     while (1) {
         i = get_keystroke(get_char_from_fp, fp);

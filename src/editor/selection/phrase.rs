@@ -4,7 +4,7 @@ use scoped_error::{bail, expect_error};
 
 use crate::{
     conversion::{Composition, DecoderCtx, Gap},
-    dictionary::{CompositeDict, LookupStrategy, WordId},
+    dictionary::{CompositeDict, CompositeEntry, LookupStrategy, WordId},
     editor::{ConversionEngineKind, EditorError, SharedState},
     zhuyin::{Syllable, SyllableVec},
 };
@@ -266,11 +266,37 @@ impl PhraseSelector {
                     .collect();
                 prevs.extend(editor.dict.lookup(&syllables, self.lookup_strategy))
             }
+            if end == 0 {
+                prevs.push(CompositeEntry {
+                    wid: WordId::BOS,
+                    ..Default::default()
+                });
+            }
+            let mut nexts = vec![];
+            let begin = self.end;
+            let right = self
+                .end
+                .saturating_add(SyllableVec::MAX_LEN)
+                .min(self.com.symbols().len());
+            for end in begin..=right {
+                let syllables: Vec<Syllable> = self.com.symbols()[begin..end]
+                    .iter()
+                    .map(|s| s.to_syllable().unwrap_or_default())
+                    .collect();
+                nexts.extend(editor.dict.lookup(&syllables, self.lookup_strategy))
+            }
+            if begin == self.com.symbols().len() {
+                nexts.push(CompositeEntry {
+                    wid: WordId::EOS,
+                    ..Default::default()
+                });
+            }
             candidates = editor.decoder.rank(
                 DecoderCtx {
                     hist: &editor.dict.user_history,
                 },
                 prevs,
+                nexts,
                 candidates,
             );
         }

@@ -15,7 +15,7 @@ pub struct CompositeDict {
 }
 
 /// Result from combined dictionary lookup.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct CompositeEntry {
     /// Entry word.
     pub wid: WordId,
