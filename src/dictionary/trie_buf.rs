@@ -244,6 +244,7 @@ impl<'a, T> Iterator for TrieIter<'a, T> {
 /// lookups stays in sync.
 ///
 /// [`StaticDict`]: crate::lm::StaticDict
+#[inline]
 pub(crate) fn syllable_matches(strategy: LookupStrategy, entry: u16, syl: &Syllable) -> bool {
     match strategy {
         LookupStrategy::Standard => entry == syl.to_u16(),

@@ -585,13 +585,12 @@ impl Editor {
         let any = self.state.as_ref() as &dyn Any;
         any.is::<Selecting>()
     }
-    pub fn intervals(&self) -> impl Iterator<Item = Interval> {
-        self.shared.intervals()
+    pub fn intervals(&self) -> Vec<Interval> {
+        self.shared.conversion()
     }
     pub fn len(&self) -> usize {
-        // TODO we should use output buffer length here
         // TODO cache computation
-        self.shared.com.len()
+        self.shared.conversion().iter().map(|it| it.len()).sum()
     }
     pub fn is_empty(&self) -> bool {
         self.shared.com.is_empty()
@@ -821,11 +820,13 @@ impl SharedState {
             dict: &self.dict,
             string_table: &self.string_table,
         };
-        let paths = self.conv.convert(ctx, self.com.as_ref());
+        let mut paths = self.conv.convert(ctx, self.com.as_ref());
         if paths.is_empty() {
             return vec![];
         }
-        paths[self.nth_conversion % paths.len()].intervals.clone()
+        paths
+            .swap_remove(self.nth_conversion % paths.len())
+            .intervals
     }
     fn display(&self) -> String {
         self.conversion()
@@ -839,9 +840,6 @@ impl SharedState {
             string_table: &self.string_table,
         };
         self.conv.convert(ctx, self.com.as_ref())
-    }
-    fn intervals(&self) -> impl DoubleEndedIterator<Item = Interval> + use<> {
-        self.conversion().into_iter()
     }
     fn snapshot_corrections(&mut self) {
         let outcome = self.hypotheses();
@@ -885,7 +883,7 @@ impl SharedState {
             return;
         }
         let mut should_skip = flex;
-        for interval in self.intervals().rev() {
+        for interval in self.conversion().into_iter().rev() {
             if should_skip > interval.len() {
                 should_skip -= interval.len();
                 continue;
@@ -1084,11 +1082,10 @@ impl SharedState {
         if len <= self.options.auto_commit_threshold {
             return;
         }
-        let intervals: Vec<_> = self.intervals().collect();
 
         let mut remove = 0;
         self.commit_buffer.clear();
-        for it in intervals {
+        for it in self.conversion() {
             self.commit_buffer.push_str(&it.text);
             remove += it.len();
             if len - remove <= self.options.auto_commit_threshold {
@@ -1230,40 +1227,6 @@ impl Editor {
                     self.shared.last_key_behavior = behavior;
                     break;
                 }
-            }
-        }
-        // Short term fix for abbrev expansion.
-        // To support this properly we need to allow different
-        // input buffer length and output buffer length.
-        {
-            // TODO cache computation
-            let mut to_replace = vec![];
-            for interval in self.intervals() {
-                if interval.is_abbrev_expansion() {
-                    to_replace.push(interval);
-                }
-            }
-            for interval in to_replace {
-                let src_len = interval.src.len();
-                let from = interval.src.start as usize;
-                let to = interval.src.end as usize;
-                let symbols = interval
-                    .text
-                    .as_bytes()
-                    .graphemes()
-                    .inspect(|g| {
-                        self.shared.string_table.intern(g);
-                    })
-                    .map(|g| Symbol::Grapheme(g.to_string()))
-                    .collect::<Vec<_>>();
-                // New interval can either expand or shrink
-                let new_cursor = if symbols.len() > src_len {
-                    self.cursor() + (symbols.len() - src_len)
-                } else {
-                    self.cursor().saturating_sub(src_len - symbols.len())
-                };
-                self.shared.com.replace_range(from, to, &symbols);
-                self.shared.com.move_cursor(new_cursor);
             }
         }
         if self.shared.options.conversion_engine == ConversionEngineKind::SimpleEngine
@@ -1808,7 +1771,8 @@ impl Selecting {
                 match candidates.get(offset) {
                     Some(wid) => {
                         if let Some(interval) = editor
-                            .intervals()
+                            .conversion()
+                            .iter()
                             .find(|it| it.contains_range(sel.begin(), sel.end()))
                         {
                             for (i, ch) in interval.text.as_bytes().graphemes().enumerate() {
@@ -2085,7 +2049,8 @@ impl QuickSelect {
                 match self.candidates.get(self.cycle) {
                     Some(wid) => {
                         if let Some(interval) = editor
-                            .intervals()
+                            .conversion()
+                            .iter()
                             .find(|it| it.contains_range(self.begin, self.end))
                         {
                             for (i, ch) in interval.text.as_bytes().graphemes().enumerate() {

@@ -2872,6 +2872,7 @@ pub unsafe extern "C" fn chewing_interval_Enumerate(ctx: *mut ChewingContext) {
     let intervals = ctx
         .editor
         .intervals()
+        .into_iter()
         .filter(|it| is_phrase(it))
         .collect::<Vec<_>>();
     ctx.interval_iter =

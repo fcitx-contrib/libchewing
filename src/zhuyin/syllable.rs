@@ -318,7 +318,8 @@ impl Syllable {
     /// |   Initial   | M | Rime  |Tone |
     /// +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
     /// ```
-    pub fn to_u16(self) -> u16 {
+    #[inline]
+    pub const fn to_u16(self) -> u16 {
         self.value.get()
     }
     /// Combines the current syllable with a new sound.

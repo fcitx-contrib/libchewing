@@ -1,6 +1,6 @@
 //! Decode WordLattice to ranked hypotheses
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, BinaryHeap};
 
 use crate::{
     conversion::{
@@ -192,9 +192,9 @@ fn log10_sum_exp(a: f64, b: f64) -> f64 {
     hi + (1.0 + 10f64.powf(lo - hi)).log10()
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct KEntry {
-    cost: f64,
+    cost: OrderedF64,
     tid: usize,
 }
 
@@ -215,11 +215,17 @@ where
 
     let mut trails: Vec<(usize, &Edge)> = vec![];
     // layers[p]: up to k-best (cost, tid) prefixes ending at p with a surface.
-    let mut layers: Vec<Vec<(Candidate, Vec<KEntry>)>> = vec![vec![]; len + 1];
+    let mut layers: Vec<Vec<(Candidate, BinaryHeap<KEntry>)>> = vec![vec![]; len + 1];
 
     let beg = Edge::beginning();
     trails.push((0, &beg));
-    layers[0].push((Candidate::beginning(), vec![KEntry { cost: 0.0, tid: 0 }]));
+    layers[0].push((
+        Candidate::beginning(),
+        BinaryHeap::from([KEntry {
+            cost: OrderedF64(0.0),
+            tid: 0,
+        }]),
+    ));
 
     for p in 0..len {
         let layer = std::mem::take(&mut layers[p]);
@@ -228,7 +234,14 @@ where
                 let cost = cost_fn(&prev, &e.cand);
                 let keep_list = get_keep_list(&mut layers[e.end as usize], &e.cand);
                 for ent in &entries {
-                    insert_keep_k(keep_list, ent.cost + cost, ent.tid, e, &mut trails, keep);
+                    insert_keep_k(
+                        keep_list,
+                        OrderedF64(ent.cost.0 + cost),
+                        ent.tid,
+                        e,
+                        &mut trails,
+                        keep,
+                    );
                 }
             }
         }
@@ -244,37 +257,37 @@ where
     for e in &mut finals {
         if e.tid != 0 {
             let last = &trails[e.tid].1.cand;
-            e.cost += cost_fn(last, &end);
+            e.cost = OrderedF64(e.cost.0 + cost_fn(last, &end));
         }
     }
 
-    finals.sort_by_key(|e| OrderedF64(e.cost));
+    finals.sort_by_key(|e| e.cost);
     finals
         .into_iter()
         .take(keep)
         .map(|e| Hypothesis {
             candidates: reconstruct(&trails, e.tid),
-            cost: e.cost,
+            cost: e.cost.0,
         })
         .collect()
 }
 
 fn get_keep_list<'a>(
-    layer: &'a mut Vec<(Candidate, Vec<KEntry>)>,
+    layer: &'a mut Vec<(Candidate, BinaryHeap<KEntry>)>,
     surface: &Candidate,
-) -> &'a mut Vec<KEntry> {
+) -> &'a mut BinaryHeap<KEntry> {
     if let Some(i) = layer.iter().position(|(s, _)| s.wid == surface.wid) {
         &mut layer[i].1
     } else {
-        layer.push((surface.clone(), vec![]));
+        layer.push((surface.clone(), BinaryHeap::new()));
         let last = layer.len() - 1;
         &mut layer[last].1
     }
 }
 
 fn insert_keep_k<'e>(
-    keep_list: &mut Vec<KEntry>,
-    cost: f64,
+    keep_list: &mut BinaryHeap<KEntry>,
+    cost: OrderedF64,
     parent_tid: usize,
     e: &'e Edge,
     trails: &mut Vec<(usize, &'e Edge)>,
@@ -283,17 +296,15 @@ fn insert_keep_k<'e>(
     if keep == 0 {
         return;
     }
-    if keep_list.len() == keep && keep_list[keep - 1].cost <= cost {
-        return;
-    }
-    let pos = keep_list.partition_point(|x| x.cost < cost);
-    if pos == keep {
+    if keep_list.len() == keep && keep_list.peek().is_some_and(|k| k.cost <= cost) {
         return;
     }
     let tid = trails.len();
     trails.push((parent_tid, e));
-    keep_list.insert(pos, KEntry { cost, tid });
-    keep_list.truncate(keep);
+    keep_list.push(KEntry { cost, tid });
+    while keep_list.len() > keep {
+        keep_list.pop();
+    }
 }
 
 fn reconstruct(trails: &[(usize, &Edge)], tid: usize) -> Vec<Candidate> {

@@ -47,6 +47,7 @@ macro_rules! bail_if_oob {
     };
 }
 
+#[derive(Clone, Copy)]
 struct TrieNodeView<'a>(&'a [u8]);
 
 impl TrieNodeView<'_> {
@@ -204,6 +205,35 @@ impl StaticDict {
         // Return early for empty dictionary
         if root.child_begin() == root.child_end() {
             return vec![];
+        }
+
+        // Fast path
+        if strategy == LookupStrategy::Standard {
+            let mut node = root;
+            'layer: for syl in syllables {
+                debug_assert!(syl.to_u16() != 0);
+                bail_if_oob!(node.child_begin(), node.child_end(), dict.len());
+                let child_nodes = dict[node.child_begin()..node.child_end()]
+                    .chunks_exact(TrieNodeView::SIZE)
+                    .map(TrieNodeView);
+                for n in child_nodes {
+                    if syllable_matches(strategy, n.syllable(), syl) {
+                        node = n;
+                        continue 'layer;
+                    }
+                }
+                // Found nothing
+                return vec![];
+            }
+            let leaf_data = &dict[node.child_begin()..];
+            bail_if_oob!(0, TrieLeafView::SIZE, leaf_data.len());
+            let leaf = TrieLeafView(&leaf_data[..TrieLeafView::SIZE]);
+            if leaf.reserved_zero() != 0 {
+                // Skip non leaf nodes
+                return vec![];
+            }
+            bail_if_oob!(leaf.data_begin(), leaf.data_end(), data.len());
+            return WordsIter::new(&data[leaf.data_begin()..leaf.data_end()]).collect();
         }
 
         // Perform a BFS search to find all leaf nodes
