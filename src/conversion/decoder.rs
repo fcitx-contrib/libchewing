@@ -254,10 +254,14 @@ where
         .collect();
 
     // Close the path with EOS.
-    for e in &mut finals {
-        if e.tid != 0 {
-            let last = &trails[e.tid].1.cand;
-            e.cost = OrderedF64(e.cost.0 + cost_fn(last, &end));
+    // NB: Only do this if the lattice is one word long. User
+    // has reported that for longer sentence it produces unexpected selection.
+    if lattice.len < 2 {
+        for e in &mut finals {
+            if e.tid != 0 {
+                let last = &trails[e.tid].1.cand;
+                e.cost = OrderedF64(e.cost.0 + cost_fn(last, &end));
+            }
         }
     }
 
