@@ -1,13 +1,16 @@
 //! Decode WordLattice to ranked hypotheses
 
-use std::collections::{BTreeSet, BinaryHeap};
+use std::{
+    collections::{BTreeSet, BinaryHeap},
+    iter,
+};
 
 use crate::{
     conversion::{
         Candidate, OrderedF64, Span,
         word_lattice::{Edge, Lattice},
     },
-    dictionary::CompositeEntry,
+    dictionary::{CompositeEntry, WordId},
     lm::static_lm::StaticLm,
     user::UserHistory,
 };
@@ -103,14 +106,18 @@ impl Decoder {
         nexts: Vec<CompositeEntry>,
         candidates: Vec<CompositeEntry>,
     ) -> Vec<CompositeEntry> {
+        let unknown = CompositeEntry {
+            wid: WordId::UNKNOWN,
+            ..Default::default()
+        };
         let span = Span::default();
         let mut ranked = Vec::with_capacity(prevs.len() * nexts.len() * candidates.len());
         for cand in &candidates {
-            for prev in &prevs {
-                for next in &nexts {
-                    let prev_cand = &prev.to_candidate(span);
+            let cand_cand = &cand.to_candidate(span);
+            for prev in prevs.iter().chain(iter::once(&unknown)) {
+                let prev_cand = &prev.to_candidate(span);
+                for next in nexts.iter().chain(iter::once(&unknown)) {
                     let next_cand = &next.to_candidate(span);
-                    let cand_cand = &cand.to_candidate(span);
                     let cost = self.cost_fun(ctx, prev_cand, cand_cand)
                         + self.cost_fun(ctx, cand_cand, next_cand);
                     ranked.push((OrderedF64(cost), cand));
